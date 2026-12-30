@@ -58,7 +58,7 @@ def analyze(a, ev=None):
 
 OSES = {"windows": "Windows", "linux": "Linux", "macos": "macOS", "esxi": "VMware ESXi", "bsd": "BSD or other Unix"}
 STEPS = {
- "windows": "1. Open this folder on the Windows device.\n2. Right-click collect.bat and choose Run as administrator.\n3. Wait for Done and EVIDENCE=...\n\nWith RAM (needs tools\\winpmem.exe), in an administrator Command Prompt:\n   X:\\path\\to\\kit\\collect.bat -Memory",
+ "windows": "1. Open this folder on the Windows device.\n2. Right-click collect.bat and choose Run as administrator.\n3. Wait for Done and EVIDENCE=...\n\nWith RAM: use collect_with_RAM.bat in step 2 instead (needs tools\\winpmem.exe, 64-bit Windows and free space\nlarger than the RAM). No zip is made then: copy the whole folder inside evidence.",
  "linux": "1. Open a terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nWith RAM (needs tools/avml):\n   sudo sh collect.sh -M -o ./evidence",
  "macos": "1. Open Terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nIf files are missing, give Terminal Full Disk Access in System Settings and run it again.",
  "esxi": "1. Upload collect.sh to a datastore with the vSphere or Host Client.\n2. In the ESXi shell:\n   cd /vmfs/volumes/DATASTORE && sh collect.sh -o ./evidence\n3. Download the .tar.gz from the datastore.",
@@ -69,14 +69,18 @@ def kit(a):
     if os.path.exists(a.dest) and os.listdir(a.dest): die(f"{a.dest} is not empty")
     osn = getattr(a, "os", None); tool = {"windows": "winpmem.exe", "linux": "avml"}
     os.makedirs(os.path.join(a.dest, "tools"), exist_ok=True)
-    for f in ("collect.bat", "collect.ps1", "collect.sh"):
+    for f in ("collect.bat", "collect_with_RAM.bat", "collect.ps1", "collect.sh"):
+        if "RAM" in f and not os.path.exists(os.path.join(COL, "tools", "winpmem.exe")): continue
         if not osn or (osn == "windows") == (f != "collect.sh"): shutil.copy2(os.path.join(COL, f), a.dest)
     for o, t in tool.items():
         src = os.path.join(COL, "tools", t)
         if osn in (None, o):
             if os.path.exists(src): shutil.copy2(src, os.path.join(a.dest, "tools"))
             else: print(f"note: {t} is not in collectors/tools, so this kit cannot capture RAM on {OSES[o]}")
+    ftk = os.path.join(COL, "tools", "FTK_Imager"); has_ftk = osn in (None, "windows") and os.path.isfile(os.path.join(ftk, "FTK Imager.exe"))
+    if has_ftk: shutil.copytree(ftk, os.path.join(a.dest, "tools", "FTK_Imager"))
     text = "\n\n".join(f"{OSES[o]}\n{'-' * len(OSES[o])}\n{STEPS[o]}" for o in ([osn] if osn else OSES))
+    if has_ftk: text += "\n\nFTK Imager (full disk image): run tools\\FTK_Imager\\FTK Imager.exe as administrator. Save the image to an external drive,\nnever to the disk being examined. Do it after collect.bat."
     text += "\n\nDo not restart the device before collecting. Copy the .zip or .tar.gz (or the folder, when RAM was captured)\nand its .sha256 file to the analysis computer, then choose Analyse in the menu.\n"
     with open(os.path.join(a.dest, "START_HERE.txt"), "w", newline="\r\n") as f: f.write(text)
     print(f"Kit written to {a.dest}\n\n{text}")
@@ -95,6 +99,7 @@ def doctor(a=None):
     for m, n, w in (("evtx", "evtx", "Windows event logs"), ("Registry", "python-registry", "registry hives"), ("docx", "python-docx", "Word report")): row(u.find_spec(m), n, w)
     row(shutil.which("vol") or shutil.which("vol3"), "Volatility 3", "memory analysis (optional)")
     row(os.path.exists(os.path.join(COL, "tools", "avml")), "avml", "RAM capture on Linux (optional)")
+    row(os.path.isfile(os.path.join(COL, "tools", "FTK_Imager", "FTK Imager.exe")), "FTK Imager", "disk image on Windows (optional; copy the installed folder)")
     row(os.path.exists(os.path.join(COL, "tools", "winpmem.exe")), "winpmem.exe", "RAM capture on Windows (optional)")
     print("  Missing Python packages: pip install -r requirements.txt")
 

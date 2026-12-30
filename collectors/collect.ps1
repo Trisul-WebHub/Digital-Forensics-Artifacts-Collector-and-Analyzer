@@ -90,7 +90,11 @@ $cap = ("" + $cap) -replace '["\\]', ''
 # ---------- 1. volatile ----------
 if ($Memory) {
   $wp = Join-Path $Here "tools\winpmem.exe"
-  if (Test-Path -LiteralPath $wp) { Step "RAM image"; $raw = Dest "memory\memory.raw"; & $wp $raw 2>&1 | Out-Null; Log "RUN" "rc=$LASTEXITCODE" "memory\memory.raw" "winpmem.exe memory.raw" "" }
+  if (Test-Path -LiteralPath $wp) { Step "RAM image"; $raw = Dest "memory\memory.raw"; $m = & $wp $raw 2>&1 | Out-String; $rc = $LASTEXITCODE
+    [IO.File]::WriteAllText((Dest "memory\winpmem_output.txt"), $m, $utf8)
+    $got = 0; if (Test-Path -LiteralPath $raw) { $got = (Get-Item -LiteralPath $raw).Length }
+    $note = "{0:N0} MB written" -f ($got / 1MB); Log "RUN" "rc=$rc" "memory\memory.raw" "winpmem.exe memory.raw" $note
+    if ($got -lt 100MB) { Write-Warning "RAM capture failed (antivirus, Secure Boot or low disk space?). See memory\winpmem_output.txt. Collection continues." } else { Step ("RAM image: " + $note) } }
   else { Write-Warning "RAM capture skipped: tools\winpmem.exe not found."; Log "RUN" "SKIPPED" "memory" "winpmem" "tools\winpmem.exe not found" }
 }
 Step "Processes and network"

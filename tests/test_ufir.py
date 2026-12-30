@@ -97,7 +97,14 @@ class T(unittest.TestCase):
         d = tempfile.mkdtemp()
         o = self.menu("9x", "1", "1", "2", "/no/such/folder", d)            # Windows: "this system" is refused on Linux
         self.assertIn("not Windows", o); self.assertIn("does not exist", o)
-        self.assertEqual(sorted(os.listdir(d + "/forensics_kit_windows")), ["START_HERE.txt", "collect.bat", "collect.ps1", "tools"])
+        self.assertEqual(sorted(set(os.listdir(d + "/forensics_kit_windows")) - {"collect_with_RAM.bat"}), ["START_HERE.txt", "collect.bat", "collect.ps1", "tools"])
         self.menu("1", "2", d); self.assertTrue(os.path.isdir(d + "/forensics_kit_windows_2"))   # never overwrites
         self.menu("2", "2", "1", d); self.assertIn("collect.sh", os.listdir(d + "/forensics_kit_linux")); self.assertNotIn("collect.ps1", os.listdir(d + "/forensics_kit_linux"))
+    def test_ftk_folder_goes_into_windows_kit(self):
+        import shutil
+        d = tempfile.mkdtemp(); shutil.copytree(ROOT + "/collectors", d + "/collectors"); shutil.copy(ROOT + "/ufir.py", d); shutil.copytree(ROOT + "/ufir", d + "/ufir")
+        os.makedirs(d + "/collectors/tools/FTK_Imager", exist_ok=True); open(d + "/collectors/tools/FTK_Imager/FTK Imager.exe", "w").close()
+        for o, want in (("windows", True), ("linux", False)):
+            subprocess.run([sys.executable, "-B", d + "/ufir.py", "kit", d + "/" + o, "--os", o], check=True, capture_output=True)
+            self.assertEqual(os.path.exists(d + f"/{o}/tools/FTK_Imager/FTK Imager.exe"), want)
 if __name__ == "__main__": unittest.main()

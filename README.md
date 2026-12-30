@@ -37,7 +37,8 @@ python3 ufir.py analyze EVIDENCE --memory           # with Volatility 3
 
 - **Windows:** right-click `collect.bat` in the kit, Run as administrator, then analyse the .zip it makes.
 - **ESXi:** `/tmp` is small, so add `--remote-dir /vmfs/volumes/DATASTORE`.
-- **RAM capture:** put `avml` (Linux) or `winpmem.exe` (Windows) in `collectors/tools/`.
+- **RAM capture:** put `avml` (Linux) or `winpmem.exe` (Windows, [WinPmem](https://github.com/Velocidex/WinPmem/releases)) in `collectors/tools/`. Windows kits then also get `collect_with_RAM.bat`.
+- **FTK Imager:** do not run its installer on the suspect machine. Install it on a clean Windows PC, then copy the installed folder to `collectors/tools/FTK_Imager/`; new Windows kits will include it.
 - **Output:** `report.html`, `report.docx`, `timeline.csv`, `findings.csv`, `iocs.csv`, `evidence_hashes.csv`, `results.json`.
 - **Your own rules:** edit `ufir/rules.py`.
 
