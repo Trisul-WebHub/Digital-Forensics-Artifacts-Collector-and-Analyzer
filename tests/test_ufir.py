@@ -22,7 +22,7 @@ class T(unittest.TestCase):
             "files/etc/passwd": "root:x:0:0::/root:/bin/sh\nsys2:x:0:0::/:/bin/sh\n", "files/etc/cron.d/x": "* * * * * root /dev/shm/.k\n", "process/proc_exe.txt": "77\t/tmp/.x (deleted)\t/\n"})
         self.assertLessEqual({"bruteforce", "bruteforce-ok", "reverse-shell", "pipe-shell", "history-off", "uid0", "persist-tmp", "proc-tmp"}, rules(r))
         self.assertEqual(r["entry"]["finding"]["rule"], "bruteforce-ok"); self.assertEqual(r["entry"]["confidence"], "Strong")
-        self.assertEqual(r["verdict"], "Compromise indicated"); self.assertIn("45.9.148.3", [i[1] for i in r["iocs"]])
+        self.assertEqual(r["verdict"], "Compromise indicated"); x = next(i for i in r["iocs"] if i["value"] == "45.9.148.3"); self.assertIn("Reverse shell", x["did"]); self.assertEqual(x["sev"], 4); self.assertIsNotNone(x["first"])
     def test_esxi(self):
         r, _ = case({"files/var/run/log/shell.log": "2026-01-04T01:00:00.000Z shell[100]: [root]: esxcli system settings advanced set -o /User/execInstalledOnly -i 0\n2026-01-04T01:01:00.000Z In(14) shell[100]: [root]: esxcli vm process kill --type=force --world-id=5\n2026-01-04T01:01:10.000Z shell[100]: [root]: vim-cmd vmsvc/snapshot.removeall 3\n",
             "files/datastore_files.tsv": "".join(f"1767488500\t9\troot\t644\t/vmfs/volumes/ds/vm{i}/a.{e}.locked9\n" for i in range(10) for e in ("vmdk", "vmx", "vmsd")), "system/acceptance.txt": "CommunitySupported\n"}, "esxi")

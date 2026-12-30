@@ -14,7 +14,7 @@ PAGE = """<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport c
 input[type=text]{width:100%;box-sizing:border-box;padding:9px;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:4px;font-size:15px}button{padding:10px 18px;margin:18px 8px 0 0;font-size:15px;border:0;border-radius:4px;background:#4f46e5;color:#fff;cursor:pointer}
 button:disabled{opacity:.5}pre{background:#fff;border:1px solid #cbd5e1;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:60px}a{color:#4338ca;margin-right:14px}.m{color:#475569}</style>
 <p><a href="/">&larr; Main tool</a></p><h1>Universal analysis</h1>
-<p class=m>Windows, Linux, macOS, ESXi and BSD evidence. Runs only on this computer; no evidence is sent to AI or reputation services.</p>
+<p class=m>Windows, Linux, macOS, ESXi and BSD evidence. Runs only on this computer; no evidence leaves it.</p>
 <form id=f><label for=e>Evidence folder, .zip or .tar.gz (full path)</label><input type=text id=e required>
 <label for=c>Case name</label><input type=text id=c><label for=a>Analyst</label><input type=text id=a>
 <label><input type=checkbox id=m> Analyse the memory image too (several minutes)</label><button id=go>Start</button><button type=button id=stop disabled>Stop</button></form>

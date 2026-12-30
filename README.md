@@ -10,8 +10,8 @@ Use it only on systems you are authorised to examine.
 | Start | `python3 forensics_master_FINAL.py`, then open http://localhost:5000 | **Universal** tab in the GUI, or `./start.sh` |
 | Systems | Windows, Linux, macOS | Also ESXi and BSD |
 | Needs on the target | Python | Nothing: shell script or PowerShell |
-| Strength | Hayabusa, Chainsaw, YARA, VirusTotal/AbuseIPDB, AI review | Fast first answer: likely entry point, timeline, web/IIS attacks, ransomware, missing evidence |
-| Internet | Downloads tools; cloud AI and reputation checks send data out | None (Volatility may download symbols) |
+| Strength | Hayabusa, Chainsaw, YARA, AI review | Fast first answer: likely entry point, timeline, web/IIS attacks, ransomware, missing evidence |
+| Internet | Downloads tools; a cloud AI provider, if chosen, receives findings | None (Volatility may download symbols) |
 
 ## Setup
 
@@ -43,6 +43,10 @@ python3 ufir.py analyze EVIDENCE --memory           # with Volatility 3
 - **Your own rules:** edit `ufir/rules.py`.
 
 Results are `Compromise indicated`, `Suspicious activity found`, `No clear sign`, `Inconclusive` (main logs missing) or `No result` (nothing readable).
+
+## Indicators (IOCs)
+
+Both engines list IOCs near the top of the report with the suspicious activity each one was tied to, its severity, first and last time and count. They are flagged from the evidence only. Nothing is sent to a reputation service, so check an indicator yourself before blocking it.
 
 ## Limits
 

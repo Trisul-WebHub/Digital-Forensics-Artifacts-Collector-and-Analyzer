@@ -27,7 +27,14 @@ def blocks(r, case="", analyst=""):
     elif ep: p("The entry point could not be established from this evidence.")
     if r["gaps"]: p("The result is limited by missing evidence: " + ", ".join(r["gaps"]) + ".")
 
-    h("2. Case details"); m = r["meta"]
+    h("2. Indicators: what was flagged and what it did")
+    if r["iocs"]:
+        p("Each entry is listed because of its activity in this evidence. No online reputation check was made, so verify an entry before blocking it.")
+        tb(["Indicator", "Suspicious activity", "Severity", "First seen", "Last seen", "Count"], [(cut(x["value"], 160), cut("; ".join(x["did"]), 260), SEV[x["sev"]], T(x["first"]), T(x["last"]), x["count"]) for x in r["iocs"][:60]], [24, 34, 10, 13, 12, 7])
+        if len(r["iocs"]) > 60: p(f"{len(r['iocs']) - 60} more are in iocs.csv.")
+    else: p("No address or file was tied to suspicious activity of medium severity or higher.")
+
+    h("3. Case details"); m = r["meta"]
     rows = [("Case", case or "-"), ("Analyst", analyst or "-"), ("Host", r["host"]), ("Operating system", r["release"] or OSN.get(r["os"], r["os"])), ("Collected", (m.get("collected_utc") or "not recorded") + (" (with administrator rights)" if m.get("root") == "yes" else " (WITHOUT administrator rights, incomplete)" if m.get("root") == "no" else "")),
             ("Evidence", r["evidence"]), ("Analysed", T(r["started"])), ("Times shown in", z)]
     if r["archive_sha256"]: rows.append(("Archive SHA-256", r["archive_sha256"]))
@@ -36,7 +43,7 @@ def blocks(r, case="", analyst=""):
     else: rows.append(("Integrity check", "No ufir manifest in this evidence. Hashes taken at analysis time are in evidence_hashes.csv."))
     tb(["Item", "Value"], rows, [22, 78])
 
-    h("3. Timeline")
+    h("4. Timeline")
     if ep:
         a, b = r["window"]; a -= timedelta(hours=1); b += timedelta(hours=2)
         ev = [g for g in G if g["first"] and (g["sev"] >= HIGH or g["sev"] >= INFO and a <= g["first"] <= b and g["cat"] != "logon" or g["sev"] >= MEDIUM)]
@@ -46,14 +53,14 @@ def blocks(r, case="", analyst=""):
     if ev: tb(["Time", "Severity", "Event", "Detail"], [(T(g["first"]) + (f" (x{g['count']})" if g["count"] > 1 else ""), SEV[g["sev"]], g["title"], cut(g["detail"], 420)) for g in ev], [16, 9, 25, 50])
     else: p("No dated suspicious events were found.")
 
-    h("4. Findings")
+    h("5. Findings")
     main = [g for g in G if g["sev"] >= MEDIUM]
     if not main: p("No finding of medium severity or higher.")
     by = {}
     for g in main: by.setdefault((g["rule"], g["title"]), []).append(g)
     for i, ((_, t), gs) in enumerate(sorted(by.items(), key=lambda k: -max(g["sev"] for g in k[1])), 1):
         sv = max(g["sev"] for g in gs); tot = sum(g["count"] for g in gs)
-        B.append(("h2", f"4.{i} {t} ({SEV[sv]})"))
+        B.append(("h2", f"5.{i} {t} ({SEV[sv]})"))
         fs = [g["first"] for g in gs if g["first"]]
         p(f"Seen {tot} time{'s' if tot > 1 else ''}" + (f", first {T(min(fs))}, last {T(max(g['last'] or g['first'] for g in gs if g['first']))}" if fs else ", time not recorded") + (f". MITRE ATT&CK {gs[0]['mitre']}." if gs[0]["mitre"] else "."))
         for g in gs[:5]: B.append(("code", cut(g["detail"], 900) + "\nSource: " + "; ".join(g["srcs"])))
@@ -63,10 +70,6 @@ def blocks(r, case="", analyst=""):
         B.append(("h2", "Lower-priority items")); c = {}
         for g in low: c.setdefault(g["title"], []).append(g)
         tb(["Item", "Count", "Example"], [(t, sum(g["count"] for g in x), cut(x[0]["detail"], 200)) for t, x in c.items()], [35, 9, 56])
-
-    h("5. Indicators of compromise")
-    if r["iocs"]: p("Taken from findings of medium severity or higher. Check each one before blocking, as internal or shared addresses can appear here."); tb(["Type", "Indicator", "Seen in"], [(a, cut(b, 200), cut(c, 160)) for a, b, c in r["iocs"][:60]], [15, 45, 40])
-    else: p("None.")
 
     h("6. Logons and outside connections")
     if r["logons"]: tb(["User", "From", "Type", "Count"], [(*k, v) for k, v in r["logons"].most_common(25)], [30, 34, 24, 12])

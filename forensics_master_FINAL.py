@@ -128,16 +128,15 @@ def acquisition_flow():
         collected = run_macos_acquisition(output)
 
     if confirm("  Run Forensics analysis on this now?"):
-        vt_key, abuse_key = get_api_keys()
         analysis_out = str(collected) + "_analysis"
         if os_label == "windows":
-            run_windows_analysis(str(collected), analysis_out, vt_key, abuse_key,
+            run_windows_analysis(str(collected), analysis_out,
                                   skip_memory=False, evtx_only=False, skip_setup=False)
         elif os_label == "linux":
-            run_linux_analysis(str(collected), analysis_out, vt_key, abuse_key,
+            run_linux_analysis(str(collected), analysis_out,
                                 skip_memory=False, need_sudo=False, os_type="ubuntu", skip_setup=False)
         else:
-            run_macos_analysis(str(collected), analysis_out, vt_key, abuse_key, skip_setup=False)
+            run_macos_analysis(str(collected), analysis_out, skip_setup=False)
     else:
         ask("\n  Press Enter to return to menu...")
 
@@ -282,17 +281,6 @@ def get_output_path():
         return default
     return str(Path(os.path.expandvars(os.path.expanduser(path_str))))
 
-def get_api_keys():
-    """Get optional API keys"""
-    print_step(3, 4, "API Keys (Optional)")
-    print(f"  {C.DIM}These enable IP/hash reputation checks{C.RST}")
-    print(f"  {C.DIM}Get free key: https://www.virustotal.com/gui/sign-in{C.RST}\n")
-
-    vt_key    = ask("  VirusTotal API key [Enter to skip]: ", C.YEL)
-    abuse_key = ask("  AbuseIPDB API key  [Enter to skip]: ", C.YEL)
-
-    return vt_key or None, abuse_key or None
-
 def get_windows_options():
     """Windows-specific options"""
     print_step(4, 4, "Windows Options")
@@ -339,14 +327,12 @@ def get_linux_options(os_type):
 # RUNNERS
 # ══════════════════════════════════════════════════════════════════════════════
 
-def run_windows_analysis(evidence, output, vt_key, abuse_key,
+def run_windows_analysis(evidence, output,
                           skip_memory, evtx_only, skip_setup):
     banner()
     print(f"{C.BOLD}{C.GRN}  🪟 Starting Windows Forensics Analysis{C.RST}\n")
 
     argv = ["--base", evidence, "--output", output]
-    if vt_key:    argv += ["--vt-key",    vt_key]
-    if abuse_key: argv += ["--abuse-key", abuse_key]
     if skip_memory: argv += ["--skip-memory"]
     if skip_setup:  argv += ["--skip-setup"]
 
@@ -366,15 +352,13 @@ def run_windows_analysis(evidence, output, vt_key, abuse_key,
     print(f"{C.GRN}  Dashboard: {output}/dashboard.html{C.RST}")
     ask("\n  Press Enter to return to menu...")
 
-def run_linux_analysis(evidence, output, vt_key, abuse_key,
+def run_linux_analysis(evidence, output,
                         skip_memory, need_sudo, os_type, skip_setup=False):
     banner()
     label = "🎯 Kali" if os_type == "kali" else "🐧 Linux (Ubuntu/CentOS)"
     print(f"{C.BOLD}{C.GRN}  {label} Forensics Analysis{C.RST}\n")
 
     argv = ["--base", evidence, "--output", output]
-    if vt_key:    argv += ["--vt-key",    vt_key]
-    if abuse_key: argv += ["--abuse-key", abuse_key]
     if skip_setup: argv += ["--skip-setup"]
 
     # Note: this runs in-process (no subprocess), so a separate "sudo" wrapper
@@ -400,13 +384,11 @@ def run_linux_analysis(evidence, output, vt_key, abuse_key,
     print(f"{C.GRN}  Dashboard: {output}/dashboard.html{C.RST}")
     ask("\n  Press Enter to return to menu...")
 
-def run_macos_analysis(evidence, output, vt_key, abuse_key, skip_setup=False):
+def run_macos_analysis(evidence, output, skip_setup=False):
     banner()
     print(f"{C.BOLD}{C.GRN}  🍎 macOS Forensics Analysis{C.RST}\n")
 
     argv = ["--base", evidence, "--output", output]
-    if vt_key:    argv += ["--vt-key",    vt_key]
-    if abuse_key: argv += ["--abuse-key", abuse_key]
     if skip_setup: argv += ["--skip-setup"]
 
     print(f"  {C.DIM}Running (in-process): mac_main({argv}){C.RST}\n")
@@ -845,7 +827,6 @@ def windows_flow():
 
     evidence            = get_evidence_path("windows")
     output              = get_output_path()
-    vt_key, abuse_key   = get_api_keys()
     skip_mem, evtx_only, skip_setup = get_windows_options()
 
     # Confirm
@@ -853,13 +834,12 @@ def windows_flow():
     print(f"{C.BOLD}  📋 Configuration Summary:{C.RST}\n")
     print(f"  {'Evidence':<15}: {C.GRN}{evidence}{C.RST}")
     print(f"  {'Output':<15}: {C.GRN}{output}{C.RST}")
-    print(f"  {'VT Key':<15}: {C.GRN}{'Yes' if vt_key else 'No'}{C.RST}")
     print(f"  {'Skip Memory':<15}: {C.YEL if skip_mem else C.GRN}{skip_mem}{C.RST}")
     print(f"  {'Skip Setup':<15}: {C.YEL if skip_setup else C.GRN}{skip_setup}{C.RST}")
     print()
 
     if confirm("  Start analysis?"):
-        run_windows_analysis(evidence, output, vt_key, abuse_key,
+        run_windows_analysis(evidence, output,
                               skip_mem, evtx_only, skip_setup)
 
 def linux_flow(os_type="ubuntu"):
@@ -870,7 +850,6 @@ def linux_flow(os_type="ubuntu"):
 
     evidence             = get_evidence_path(os_type)
     output               = get_output_path()
-    vt_key, abuse_key    = get_api_keys()
     skip_mem, need_sudo, skip_setup = get_linux_options(os_type)
 
     # Confirm
@@ -879,14 +858,13 @@ def linux_flow(os_type="ubuntu"):
     print(f"  {'OS Type':<15}: {C.CYN}{'Kali Linux' if os_type=='kali' else 'Ubuntu/CentOS'}{C.RST}")
     print(f"  {'Evidence':<15}: {C.GRN}{evidence}{C.RST}")
     print(f"  {'Output':<15}: {C.GRN}{output}{C.RST}")
-    print(f"  {'VT Key':<15}: {C.GRN}{'Yes' if vt_key else 'No'}{C.RST}")
     print(f"  {'Sudo':<15}: {C.GRN if need_sudo else C.YEL}{need_sudo}{C.RST}")
     print(f"  {'Skip Memory':<15}: {C.YEL if skip_mem else C.GRN}{skip_mem}{C.RST}")
     print(f"  {'Skip Setup':<15}: {C.YEL if skip_setup else C.GRN}{skip_setup}{C.RST}")
     print()
 
     if confirm("  Start analysis?"):
-        run_linux_analysis(evidence, output, vt_key, abuse_key,
+        run_linux_analysis(evidence, output,
                             skip_mem, need_sudo, os_type, skip_setup)
 
 def macos_flow():
@@ -896,7 +874,6 @@ def macos_flow():
 
     evidence           = get_evidence_path("macos")
     output             = get_output_path()
-    vt_key, abuse_key  = get_api_keys()
     print()
     skip_setup = not confirm("  Check/install requirements (Volatility3, Python packages, 7z/unrar)?")
 
@@ -904,12 +881,11 @@ def macos_flow():
     print(f"{C.BOLD}  📋 Configuration Summary:{C.RST}\n")
     print(f"  {'Evidence':<15}: {C.GRN}{evidence}{C.RST}")
     print(f"  {'Output':<15}: {C.GRN}{output}{C.RST}")
-    print(f"  {'VT Key':<15}: {C.GRN}{'Yes' if vt_key else 'No'}{C.RST}")
     print(f"  {'Skip Setup':<15}: {C.YEL if skip_setup else C.GRN}{skip_setup}{C.RST}")
     print()
 
     if confirm("  Start analysis?"):
-        run_macos_analysis(evidence, output, vt_key, abuse_key, skip_setup)
+        run_macos_analysis(evidence, output, skip_setup)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # MAIN
@@ -1010,7 +986,7 @@ def win_new_results():
     return {
         "critical":[], "high":[], "medium":[],
         "external_ips":set(), "suspicious_domains":set(),
-        "c2_indicators":[], "threat_intel":[], "dns_hits":[],
+        "c2_indicators":[], "dns_hits":[],
         "hayabusa":[], "chainsaw":[], "volatility":[],
         "network_summary":{}, "cisco_hits":[]
     }
@@ -1175,7 +1151,7 @@ def setup_common_tools(tools_dir):
     py_pkgs = {
         "python-evtx":     "Evtx.Evtx",  # Windows EVTX deep parsing
         "tqdm":            "tqdm",       # progress bars
-        "requests":        "requests",   # threat intel (VT/AbuseIPDB)
+        "requests":        "requests",
         "python-registry": "Registry",   # Windows registry hive parsing
     }
     for pip_name, import_name in py_pkgs.items():
@@ -2651,92 +2627,6 @@ def run_artifacts_analysis(art_dir, results):
     win_log("OK", "Artifacts done")
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# MODULE 9: HASHES + THREAT INTEL
-# ═══════════════════════════════════════════════════════════════════════════════
-
-def win_run_threat_intel(results, hashes_csv=None, vt_key=None, abuse_key=None):
-    win_log("HEAD", "Running Threat Intelligence checks...")
-    try:
-        import requests
-    except ImportError:
-        win_log("WARN", "requests not installed — skipping threat intel")
-        return
-
-    # Hash lookup
-    if hashes_csv and Path(hashes_csv).exists() and vt_key:
-        win_log("INFO", "  Checking file hashes against VirusTotal...")
-        try:
-            with open(hashes_csv, newline='', encoding='utf-8', errors='ignore') as f:
-                rows = list(csv.DictReader(f))
-            for row in rows[:40]:
-                h = (row.get('SHA256') or row.get('sha256') or
-                     row.get('MD5') or row.get('Hash') or '').strip()
-                if not h or len(h) < 32: continue
-                try:
-                    r = requests.get(
-                        f"https://www.virustotal.com/api/v3/files/{h}",
-                        headers={"x-apikey":vt_key}, timeout=10)
-                    if r.status_code == 200:
-                        attrs = r.json().get("data",{}).get("attributes",{})
-                        stats = attrs.get("last_analysis_stats",{})
-                        mal   = stats.get("malicious",0)
-                        if mal > 0:
-                            name = attrs.get("meaningful_name", h[:16])
-                            win_add(results,"CRITICAL","HASH_VT",
-                                f"🚨 Malicious file: {name} ({mal} VT detections)",
-                                {"hash":h,"detections":mal,"name":name}, hashes_csv)
-                            results["threat_intel"].append({
-                                "hash":h,"name":name,"detections":mal,"source":"VirusTotal"})
-                    time.sleep(16)  # Free: 4/min
-                except: pass
-        except Exception as e:
-            win_log("WARN", f"  Hash lookup error: {e}")
-
-    # IP reputation
-    ips = [ip for ip in results["external_ips"] if not win_is_private(ip)]
-    if not ips:
-        win_log("WARN", "  No external IPs to check")
-        return
-    win_log("INFO", f"  Checking {min(len(ips),25)} IPs for reputation...")
-    for ip in list(ips)[:25]:
-        if vt_key and not UNI_CTX.get("vt_in_report", True):      # IP reputation is done once, with ASN/country, by the report builder
-            try:
-                r = requests.get(
-                    f"https://www.virustotal.com/api/v3/ip_addresses/{ip}",
-                    headers={"x-apikey":vt_key}, timeout=8)
-                if r.status_code == 200:
-                    stats = (r.json().get("data",{}).get("attributes",{})
-                             .get("last_analysis_stats",{}))
-                    mal = stats.get("malicious",0)
-                    if mal > 0:
-                        win_add(results,"CRITICAL","THREAT_INTEL",
-                            f"🚨 Malicious IP (VT {mal} hits): {ip}",
-                            {"ip":ip,"detections":mal}, "")
-                        results["threat_intel"].append({
-                            "ip":ip,"detections":mal,"source":"VirusTotal"})
-                time.sleep(16)
-            except: pass
-        if abuse_key:
-            try:
-                r = requests.get(
-                    "https://api.abuseipdb.com/api/v2/check",
-                    headers={"Key":abuse_key,"Accept":"application/json"},
-                    params={"ipAddress":ip,"maxAgeInDays":90}, timeout=8)
-                if r.status_code == 200:
-                    d = r.json().get("data",{})
-                    score = d.get("abuseConfidenceScore",0)
-                    if score > 40:
-                        win_add(results,"CRITICAL","THREAT_INTEL",
-                            f"🚨 Malicious IP (AbuseIPDB {score}%): {ip}",
-                            {"ip":ip,"score":score}, "")
-                        results["threat_intel"].append({
-                            "ip":ip,"score":score,
-                            "reports":d.get("totalReports",0),"source":"AbuseIPDB"})
-            except: pass
-
-# ═══════════════════════════════════════════════════════════════════════════════
-
-# ═══════════════════════════════════════════════════════════════════════════════
 # MODULE 10: HTML DASHBOARD with Timeline + Export
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -2752,7 +2642,6 @@ def win_generate_dashboard(results, output_dir):
     hay   = len(results["hayabusa"])
     chain = len(results["chainsaw"])
     cisco = len(results["cisco_hits"])
-    ti    = len(results["threat_intel"])
 
     all_findings = results["critical"] + results["high"] + results["medium"][:100]
 
@@ -2870,13 +2759,6 @@ def win_generate_dashboard(results, output_dir):
     ip_tags = "".join(f'<span class="ip-tag">{ip}</span>'
                       for ip in sorted(results["external_ips"])[:200])
 
-    ti_rows = "".join(f"""<tr>
-      <td class="mono">{t.get('ip','') or t.get('hash','')}</td>
-      <td><span class="badge" style="background:#ff4444">{t.get('detections','') or t.get('score','')}</span></td>
-      <td>{t.get('source','')}</td>
-      <td>{t.get('name','') or t.get('reports','')}</td>
-    </tr>""" for t in results["threat_intel"])
-
     reg_hits  = results.get("registry_hits", [])
     reg_count = len(reg_hits)
     reg_rows  = "".join(f"""<tr>
@@ -2916,7 +2798,6 @@ def win_generate_dashboard(results, output_dir):
         ],
         "external_ips": sorted(list(results["external_ips"])),
         "c2_indicators": results["c2_indicators"],
-        "threat_intel": results["threat_intel"],
         "registry_hits": reg_hits,
         "cisco_hits": results["cisco_hits"][:100],
     }, default=str, ensure_ascii=False)
@@ -3094,7 +2975,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="tool-badge ok">✓ Network</div>
   <div class="tool-badge {'ok' if cisco>0 else 'warn'}">{'✓' if cisco>0 else '?'} EDR ({cisco})</div>
   <div class="tool-badge {'ok' if reg_count>0 else 'warn'}">{'✓' if reg_count>0 else '?'} Registry ({reg_count})</div>
-  <div class="tool-badge {'ok' if ti>0 else 'warn'}">{'✓' if ti>0 else '!'} Threat Intel ({ti})</div>
 </div>
 
 <!-- Stats -->
@@ -3108,7 +2988,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="sc pk"><div class="sn">{cisco}</div><div class="sl">EDR</div></div>
   <div class="sc g"><div class="sn">{hay}</div><div class="sl">Hayabusa</div></div>
   <div class="sc g"><div class="sn">{reg_count}</div><div class="sl">Registry</div></div>
-  <div class="sc r"><div class="sn">{ti}</div><div class="sl">TI Hits</div></div>
 </div>
 
 <!-- TABS -->
@@ -3121,7 +3000,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="tab" onclick="switchTab('registry',this)">🔑 Registry ({reg_count})</div>
   <div class="tab" onclick="switchTab('dns',this)">DNS ({dns})</div>
   <div class="tab" onclick="switchTab('ips',this)">IPs ({ips})</div>
-  <div class="tab" onclick="switchTab('ti',this)">Threat Intel ({ti})</div>
 </div>
 
 <!-- TIMELINE TAB -->
@@ -3206,12 +3084,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
 <div id="tab-ips" class="tab-panel">
   <div style="margin-bottom:10px;font-size:12px;color:var(--dim)">{ips} unique external IPs found across all sources</div>
   <div class="ip-cloud">{ip_tags or '<span class="dim">None found</span>'}</div>
-</div>
-
-<!-- THREAT INTEL TAB -->
-<div id="tab-ti" class="tab-panel">
-  {'<div class="empty">No threat intel hits. Add --vt-key / --abuse-key to enable.</div>' if not results["threat_intel"] else
-   f'<div class="tw"><table><thead><tr><th>IP / Hash</th><th>Score</th><th>Source</th><th>Detail</th></tr></thead><tbody>{ti_rows}</tbody></table></div>'}
 </div>
 
 </div>
@@ -3500,18 +3372,8 @@ function exportHTMLReport() {{
   </p>
 </section>
 
-<section>
-  <h2>6. Threat Intelligence</h2>
-  ${{(data.threat_intel||[]).length > 0 ?
-    `<table><thead><tr><th>IP/Hash</th><th>Score</th><th>Source</th><th>Detail</th></tr></thead><tbody>` +
-    data.threat_intel.map(t=>`<tr><td>${{t.ip||t.hash||''}}</td><td>${{t.detections||t.score||''}}</td><td>${{t.source||''}}</td><td>${{t.name||t.reports||''}}</td></tr>`).join('') +
-    `</tbody></table>` :
-    '<p style="color:#64748b">No threat intel hits recorded. Configure API keys for enrichment.</p>'
-  }}
-</section>
-
 <section style="background:#f8fafc;border-bottom:none">
-  <h2>7. Report Information</h2>
+  <h2>6. Report Information</h2>
   <p style="color:#64748b;font-size:12px">
     Generated: ${{data.generated}}<br>
     Tool: Windows Forensics Master Analyzer v3.0<br>
@@ -4091,7 +3953,6 @@ epr_TRIAGE = {
     "EVTX_PATTERN": ("REVIEW", "Loose regex match (e.g. 4907 'Backup Destroy'); likely false positive."),
     "HAYABUSA": ("PIVOT", "HIGH rules are pivots; LOW rules are informational."),
     "REGISTRY_IP": ("NOISE", "Dotted version strings in the registry read as IPs."),
-    "THREAT_INTEL": ("NOISE", "Reputation hits on version-like strings."),
     "REGISTRY_URL": ("REVIEW", "URL text not exported."), "REGISTRY_MALICIOUS": ("REVIEW", "Broad regexes (wscript/webclient); value data not exported."),
     "REGISTRY_PERSIST": ("NOISE", "Empty/mis-hive persistence keys."), "MEMORY_SVC": ("NOISE", "Defender platform services under ProgramData."),
     "MEMORY_DLL": ("NOISE", "Vendor .NET assemblies."), "MEMORY_HANDLE_TEMP": ("NOISE", "Normal temp-file handles."),
@@ -7402,13 +7263,13 @@ cor_LIVE_SYSTEM = (
 
 cor_REVIEW_SYSTEM = (
     "You are a senior DFIR analyst writing the incident narrative of a forensic report. The user message is an INVESTIGATION BRIEFING of facts: "
-    "deduplicated findings, attack windows, correlation result, indicators, registry/shell cross-check, IOC reputation table, evidence gaps and a "
+    "deduplicated findings, attack windows, correlation result, indicators, registry/shell cross-check, flagged IOC table, evidence gaps and a "
     "fact-based draft narrative. Use ONLY these facts, never invent hosts, IPs, users, tools or times. Do NOT describe or summarise the briefing itself and "
     "never mention JSON, fields or 'the text'; write the report text directly, starting with the first heading. Use exactly these CAPS headings, in order: "
     "ATTACK NARRATIVE - chronological paragraphs saying when each phase happened, what was done, how (tools, persistence, execution) and the impact; "
     "ENTRY POINT - if proven: time, account, source IP/host, vector and the exact evidence; if NOT proven: say so plainly, explain why, then list the closest "
     "correlated log evidence (remote logons before the first attack window, first activity, coverage gaps) and what must be collected to prove it; "
-    "IOC ASSESSMENT - for each reputation-checked IOC state verdict, ASN/owner and country and what it means; "
+    "IOC ASSESSMENT - for each flagged IOC state what suspicious activity it was tied to, when, and what it means; "
     "COMPLETENESS CHECK - suspicious findings NOT tied to the intrusion chain and whether they look related; "
     "Write 450-800 words of plain prose (short bullet lists allowed), no markdown symbols.")
 
@@ -7787,8 +7648,7 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
     raw_c, raw_h = len(data.get("critical", []) or []), len(data.get("high", []) or [])
     lvl = "CRITICAL" if crit_u else "HIGH" if high_u else "MEDIUM" if groups else "LOW"
     ce = (cor or {}).get("entry") or {}
-    bad_ioc = [r for r in (ioc_rows or []) if r["verdict"] == "MALICIOUS"]
-    sus_ioc = [r for r in (ioc_rows or []) if r["verdict"] == "SUSPICIOUS"]
+    bad_ioc = [r for r in (ioc_rows or []) if r["sev"] in ("CRITICAL", "HIGH")]
     B.append(("title", "Forensic Investigation Report" + (f" - {case}" if case else "")))
     _host = ", ".join((scope or {}).get("hosts", [])[:2]) or "not identified"
     B.append(("p", (f"Case: {case}   |   " if case else "") + f"Host: {_host}   |   Platform: {os_type.upper()}   |   Evidence: {evidence}   |   Generated: {datetime.now():%Y-%m-%d %H:%M:%S}"))
@@ -7802,13 +7662,30 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
         sig.insert(0, f"Entry point ({ce['status'].lower()}): {ce.get('vector')} at {tt}.")
     elif ce.get("status") in ("PARTIAL", "NOT DETERMINED"):
         sig.insert(0, "Entry point could not be proven from the supplied evidence - see the Incident Narrative for the closest correlated log evidence and what is missing.")
-    if bad_ioc: sig.append("Reputation check: " + ", ".join(f"{r['value']} ({r['mal']}/{r['total']} engines, {r['country']})" for r in bad_ioc[:4]) + " flagged malicious.")
+    if bad_ioc: sig.append("Suspicious indicators: " + "; ".join(f"{r['value']} - {next(iter(r['what']))}" for r in bad_ioc[:4]) + ".")
     if not sig: sig = ["No high-confidence attacker activity was identified in the supplied evidence."]
     B.append(("b", sig))
     B.append(("t", ["Metric", "Value"], [
         ["Unique critical findings", f"{crit_u}  (from {raw_c} raw hits)"], ["Unique high findings", f"{high_u}  (from {raw_h} raw hits)"],
-        ["Attack windows detected", str(len(eps))], ["Malicious / suspicious IOCs (reputation)", f"{len(bad_ioc)} / {len(sus_ioc)}"],
+        ["Attack windows detected", str(len(eps))], ["Flagged network / hash IOCs", str(len(ioc_rows or []))],
         ["Informational items omitted", str(sum(noise.values()))], ["External IPs observed", str(len(data.get("external_ips", []) or []))]]))
+
+    # 2 ---------------------------------------------------------------- IOCs first: what was flagged and what it did
+    H1("Indicators of Compromise - what was flagged and what it did")
+    if ioc_rows:
+        hd, rws = ioc_table(ioc_rows)
+        B.append(("h2", "Network and hash IOCs")); B.append(("t", hd, rws))
+        B.append(("p", "An indicator is listed because of its activity in this evidence. No online reputation check was made; verify before blocking."))
+    else:
+        B.append(("p", "No network address or file hash was tied to suspicious activity."))
+    ioc = []
+    for i in sorted((cor or {}).get("indicators", {}).values(), key=lambda x: -x["score"])[:30]:
+        if i["score"] >= 3 and i["kind"] in ("registry", "persistence", "service", "process", "command"):
+            ioc.append([i["kind"], i["name"], (i["path"] or "")[:110], "; ".join(i["reasons"])[:150]])
+    for r in (data.get("registry_hits") or [])[:25]:
+        ioc.append(["registry", str(r.get("name", ""))[:40], f"{r.get('key', '')}"[:110], str(r.get("data", ""))[:150]])
+    B.append(("h2", "Host-based IOCs (files, processes, persistence)"))
+    B.append(("t", ["Type", "Indicator", "Location", "Why"], ioc or [["-", "No host indicator reached the reporting threshold", "", ""]]))
 
     # 2 ---------------------------------------------------------------- host & scope
     if scope:
@@ -7883,27 +7760,9 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
     if len(groups) > 60: B.append(("p", f"{len(groups) - 60} further lower-priority finding groups are in the supporting data."))
     if noise: B.append(("p", "Informational items omitted from this report: " + "; ".join(f"{k} ({v})" for k, v in noise.items()) + "."))
 
-    # 7 ---------------------------------------------------------------- IOCs + reputation
-    H1("Indicators of Compromise & Reputation")
-    if ioc_rows:
-        hd, rws = ioc_table(ioc_rows)
-        B.append(("h2", "Network / hash IOCs with VirusTotal reputation")); B.append(("t", hd, rws))
-        if any(r["verdict"].startswith("not checked") for r in ioc_rows):
-            B.append(("p", "Rows marked 'not checked' were not looked up (no API key, or the free-tier rate limit / call budget was reached). Re-run Analyze to continue; results are cached."))
-    else:
-        B.append(("p", "No network IOCs were extracted for reputation checking."))
-    ioc = []
-    for i in sorted((cor or {}).get("indicators", {}).values(), key=lambda x: -x["score"])[:30]:
-        if i["score"] >= 3 and i["kind"] in ("registry", "persistence", "service", "process", "command"):
-            ioc.append([i["kind"], i["name"], (i["path"] or "")[:110], "; ".join(i["reasons"])[:150]])
-    for r in (data.get("registry_hits") or [])[:25]:
-        ioc.append(["registry", str(r.get("name", ""))[:40], f"{r.get('key', '')}"[:110], str(r.get("data", ""))[:150]])
-    B.append(("h2", "Host-based IOCs (files, processes, persistence)"))
-    B.append(("t", ["Type", "Indicator", "Location", "Why"], ioc or [["-", "No host indicator reached the reporting threshold", "", ""]]))
-
     # 8 ---------------------------------------------------------------- recommendations
     acts, seen = [], set()
-    for r in bad_ioc[:5]: acts.append(f"Block {r['value']} ({r['asn']}, {r['country']}) at the firewall/proxy and search all logs for other hosts that contacted it.")
+    for r in bad_ioc[:5]: acts.append(f"{r['value']}: verify, then block it if it is not legitimate, and search all logs for other hosts involved ({next(iter(r['what']))}).")
     for g in groups:
         if g["explain"] and g["explain"][0] not in seen:
             seen.add(g["explain"][0]); acts.append(f"{g['explain'][0]}: {g['explain'][2]}")
@@ -8034,12 +7893,11 @@ def uni_tidy(out):
         except Exception: pass
 
 
-def uni_cli_finish(out, os_type, evidence, html_path, vt_key=None, abuse_key=None):
+def uni_cli_finish(out, os_type, evidence, html_path):
     """CLI runs: build the ONE combined report (PDF + DOCX + HTML) and tidy the folder. Web runs do this themselves."""
     if UNI_CTX.get("web"): return html_path
     try:
-        job = {"output_dir": str(out), "os_type": os_type, "evidence": str(evidence or ""), "log": [], "analyses": {}, "case": None, "ai": None,
-               "vt_key": vt_key, "abuse_key": abuse_key}
+        job = {"output_dir": str(out), "os_type": os_type, "evidence": str(evidence or ""), "log": [], "analyses": {}, "case": None, "ai": None}
         rw_run(job, "full", None, None, False)
         a = job["analyses"].get("full", {})
         uni_tidy(out)
@@ -8074,8 +7932,7 @@ def uni_results_payload(results):
                    "medium": [row(f) for f in results.get("medium", [])[:3000]], "timeline": tl,
                    "external_ips": sorted(str(x) for x in (results.get("external_ips") or [])),
                    "registry_hits": [{k: str(v)[:200] for k, v in r.items()} for r in (results.get("registry_hits") or [])[:200]],
-                   "c2_indicators": [{k: str(v)[:200] for k, v in r.items()} if isinstance(r, dict) else {"ip": str(r)} for r in (results.get("c2_indicators") or [])[:200]],
-                   "threat_intel": [{k: str(v)[:120] for k, v in r.items()} for r in (results.get("threat_intel") or [])[:200] if isinstance(r, dict)]}
+                   "c2_indicators": [{k: str(v)[:200] for k, v in r.items()} if isinstance(r, dict) else {"ip": str(r)} for r in (results.get("c2_indicators") or [])[:200]]}
         return payload
     except Exception:
         return {"critical": [], "high": [], "medium": [], "timeline": [], "external_ips": []}
@@ -8131,8 +7988,8 @@ def uni_briefing(data, cor, ioc_rows=None, narrative=None):
             L.append("REMOTE LOGONS SEEN IN LOGS (time, user, source, type):")
             for l in meta["remote_logons"][:20]: L.append(f"- {l[0]} {l[1]} from {l[2]} type {l[3]}")
     if ioc_rows:
-        L.append("IOC REPUTATION:")
-        for r in ioc_rows[:20]: L.append(f"- {r['value']} ({r['kind']}) verdict={r['verdict']} vt={r['mal']}/{r['total']} asn={r['asn']} country={r['country']} | {r['ctx'][:80]}")
+        L.append("FLAGGED IOCS (what each one did, from the evidence only):")
+        for r in ioc_rows[:20]: L.append(f"- {r['value']} ({r['kind']}, {r['sev']}, x{r['count']}, {r['first'] or 'no time'}): " + "; ".join(list(r['what'])[:3]))
     if narrative:
         L.append("FACT-BASED DRAFT NARRATIVE (improve the wording, do not add facts):")
         for t, txt in narrative: L.append(f"[{t}] {txt}")
@@ -8599,17 +8456,18 @@ def rw_run(job, aid, t_from, t_to, use_ai):
         dw, undated = (rw_filter(data, t0, t1) if t0 else (data, 0))
         cw = rw_cor_window(cor, scope, t0, t1) if (win and cor) else cor
         csecs = [[t, h, [[str(c) for c in r] for r in rows]] for t, h, rows in cor_sections(cw)] if cw else []
-        # IOC reputation (VirusTotal / AbuseIPDB), cached on disk
-        lg0 = lambda m: job["log"].append(f"[ioc] {m}")
+        # IOCs are flagged from the evidence itself; no online lookups
         ioc_rows = []
         try:
             _bulk = None
             for _b in (Path(job["output_dir"]) / "supporting_data" / "bulk_iocs.json", Path(job["output_dir"]) / "bulk_iocs.json"):
                 try: _bulk = json.loads(_b.read_text(encoding="utf-8")); break
                 except Exception: pass
-            ioc_rows = ioc_enrich(job["output_dir"], ioc_candidates(dw, cw, extra=_bulk), job.get("vt_key") or UNI_CTX.get("vt_key"), job.get("abuse_key") or UNI_CTX.get("abuse_key"), lg0)
+            ioc_rows = ioc_flag(dw, cw, extra=_bulk)
+            job["log"].append(f"[ioc] {len(ioc_rows)} suspicious network/hash indicator(s) flagged")
+            for r in ioc_rows[:10]: job["log"].append(f"[ioc] {r['sev']} {r['value']} - {next(iter(r['what']))}")
         except Exception as ex:
-            job["log"].append(f"[ioc] reputation step failed: {ex}")
+            job["log"].append(f"[ioc] flagging failed: {ex}")
         groups0, _nz = rpt_group(dw)
         narr = rpt_narrative(job.get("os_type", ""), dw, groups0, rpt_episodes(dw), cw, scope, ioc_rows)
         rv = review if not win else None
@@ -8633,7 +8491,7 @@ def rw_run(job, aid, t_from, t_to, use_ai):
         ce = (cw or {}).get("entry") or {}
         kpis = [("Overall risk", lvl, {"CRITICAL": "#f85149", "HIGH": "#f97316", "MEDIUM": "#e3b341", "LOW": "#3fb950"}[lvl]), ("Critical (unique)", crit_u, "#f85149"),
                 ("High (unique)", high_u, "#f97316"), ("Attack windows", len(eps), "#79c0ff"), ("Indicators", len((cw or {}).get("indicators", {})), "#a5d6ff"),
-                ("Entry point", ce.get("status", "n/a"), "#e6edf3"), ("Malicious IOCs", sum(1 for r in ioc_rows if r["verdict"] == "MALICIOUS"), "#f85149"),
+                ("Entry point", ce.get("status", "n/a"), "#e6edf3"), ("Flagged IOCs", len(ioc_rows), "#f85149"),
                 ("Narrative", "analyst-written" if a["ai"] else "rule-based", "#8b949e")]
         series, step = rw_series(dw, t0, t1) if t0 else ([], 3600)
         host = ", ".join((scope or {}).get("hosts", [])[:2]) or "host n/a"
@@ -8654,127 +8512,56 @@ def rw_run(job, aid, t_from, t_to, use_ai):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# IOC REPUTATION (VirusTotal / AbuseIPDB), INCIDENT NARRATIVE, TIMELINE MAPPING
+# IOC FLAGGING (local, no lookups), INCIDENT NARRATIVE, TIMELINE MAPPING
 # ═══════════════════════════════════════════════════════════════════════════
-import urllib.request as _ur, urllib.error as _ue
+import urllib.request as _ur                    # used for tool / YARA rule downloads
 _IOC_HASH = re.compile(r"\b[a-fA-F0-9]{64}\b")
 
 
-def ioc_candidates(data, cor, limit=25, extra=None):
-    """Collect network IOCs / hashes worth a reputation check, ranked by how suspicious their context is."""
-    cand = {}
-    def add(val, kind, ctx, w):
-        val = str(val).strip()
+def ioc_flag(data, cor, limit=60, extra=None):
+    """List every network address, domain and file hash tied to suspicious activity and say what it did.
+    Works only on the evidence: nothing is looked up online. -> rows, most serious first."""
+    rank = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 1}
+    out = {}
+    def add(val, kind, what, sev, ts=None, src="", n=1):
+        val = str(val or "").strip()
         if not val: return
-        if kind == "ip" and (epr_is_private_ip(val) or val.startswith(("127.", "::1", "fe80", "0.0.0.0")) or ":" in val and val.startswith("64:ff9b")): return
-        c = cand.setdefault(val, {"value": val, "kind": kind, "ctx": [], "w": 0})
-        if ctx and ctx not in c["ctx"] and len(c["ctx"]) < 3: c["ctx"].append(ctx)
-        c["w"] += w
+        if kind == "ip":
+            try: ok = ipaddress.ip_address(val)
+            except ValueError: return
+            if ok.is_loopback or ok.is_unspecified or epr_is_private_ip(val): return
+        r = out.setdefault(val, {"value": val, "kind": kind, "what": Counter(), "sev": "MEDIUM", "first": None, "last": None, "count": 0, "src": []})
+        r["what"][re.sub(r"\s+", " ", str(what)).strip()[:110]] += n
+        r["count"] += n
+        if rank.get(sev, 0) > rank[r["sev"]]: r["sev"] = sev
+        if ts:
+            r["first"] = min(r["first"] or ts, ts); r["last"] = max(r["last"] or ts, ts)
+        if src and src not in r["src"] and len(r["src"]) < 3: r["src"].append(src)
     for c in data.get("c2_indicators", []) or []:
         for k in ("ip", "domain", "remote", "host"):
-            if c.get(k): add(c[k], "domain" if k == "domain" else "ip", "flagged C2 indicator" + (f" ({c.get('type')})" if c.get("type") else ""), 6)
-    for t in data.get("threat_intel", []) or []:
-        if t.get("ip"): add(t["ip"], "ip", "threat-intel match", 6)
-        if t.get("hash"): add(t["hash"], "hash", f"file hash ({t.get('name', '')})", 6)
+            if c.get(k): add(c[k], "domain" if k == "domain" else "ip", "Possible command-and-control traffic" + (f" ({c.get('type')})" if c.get("type") else ""), "HIGH", src="network")
     for i in ((cor or {}).get("indicators") or {}).values():
+        nm = i.get("name") if str(i.get("name") or "-").strip("- ") else "(name not recovered)"
         for cn in (i.get("mem") or {}).get("conns", []) or []:
-            ip = str(cn).split(":")[0]
-            if cor_IP_RX.fullmatch(ip): add(ip, "ip", f"connection made by suspicious process {i.get('name')}", 5)
+            add(str(cn).split(":")[0], "ip", f"Contacted by suspicious process {nm}", "HIGH", src="memory")
         for tk in i.get("tokens", []) or []:
-            if cor_IP_RX.fullmatch(str(tk)): add(tk, "ip", f"referenced by indicator {i.get('name')}", 4)
+            if cor_IP_RX.fullmatch(str(tk)): add(tk, "ip", f"Named in suspicious {i.get('kind')} {nm}", "HIGH", src="correlation")
     for sev in ("critical", "high"):
-        for f in (data.get(sev) or [])[:4000]:
+        for f in data.get(sev) or []:
             txt = f"{f.get('desc', '')} {f.get('data', '')}"
             if rpt_NOISE and any(rx.search(txt) for _, rx in rpt_NOISE): continue
-            for ip in cor_IP_RX.findall(txt): add(ip, "ip", str(f.get("desc", ""))[:70], 3)
-            for h in _IOC_HASH.findall(txt): add(h.lower(), "hash", str(f.get("desc", ""))[:70], 3)
-    benign_dom = re.compile(r"(microsoft|windows|windowsupdate|msftconnecttest|office|live|bing|google|gstatic|apple|icloud|mozilla|ubuntu|debian|kali|github|digicert|verisign|akamai|cloudflare)\.", re.I)
-    for x in sorted(extra or [], key=lambda e: -e.get("count", 0))[:40]:
-        if x["kind"] == "ip" and x.get("count", 0) >= 2: add(x["value"], "ip", f"seen {x['count']}x in memory (bulk_extractor)", 2)
-        elif x["kind"] == "domain" and x.get("count", 0) >= 2 and not benign_dom.search(x["value"] + "."): add(x["value"], "domain", f"seen {x['count']}x in memory (bulk_extractor)", 2)
-    ranked = sorted(cand.values(), key=lambda c: -c["w"])
-    for ip in sorted(data.get("external_ips", []) or []):                 # context only (usually cloud / CDN)
-        if len(ranked) >= limit: break
-        if ip not in cand and not epr_is_private_ip(ip) and ":" not in ip: ranked.append({"value": ip, "kind": "ip", "ctx": ["external connection observed"], "w": 0})
-    return ranked[:limit]
-
-
-def ioc_vt(kind, val, key):
-    seg = {"ip": "ip_addresses", "domain": "domains", "hash": "files"}[kind]
-    req = _ur.Request(f"https://www.virustotal.com/api/v3/{seg}/{val}", headers={"x-apikey": key})
-    try:
-        j = json.load(_ur.urlopen(req, timeout=20))
-    except _ue.HTTPError as e:
-        return {"error": e.code}
-    except Exception as e:
-        return {"error": str(e)[:60]}
-    a = j.get("data", {}).get("attributes", {}) or {}
-    st = a.get("last_analysis_stats", {}) or {}
-    return {"mal": st.get("malicious", 0), "sus": st.get("suspicious", 0), "total": sum(st.values()), "asn": a.get("asn"), "owner": a.get("as_owner"),
-            "country": a.get("country"), "name": a.get("meaningful_name")}
-
-
-def ioc_abuse(ip, key):
-    req = _ur.Request(f"https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90", headers={"Key": key, "Accept": "application/json"})
-    try: d = json.load(_ur.urlopen(req, timeout=20)).get("data", {})
-    except Exception as e: return {"error": str(e)[:60]}
-    return {"score": d.get("abuseConfidenceScore"), "country": d.get("countryCode"), "isp": d.get("isp"), "reports": d.get("totalReports")}
-
-
-def ioc_enrich(out_dir, cands, vt_key, abuse_key, log=None):
-    """Reputation lookups with an on-disk cache; respects the free VT quota (4/min) and a call/time budget."""
-    log = log or (lambda m: None)
-    cache_file = Path(out_dir) / "supporting_data" / "ioc_enrichment.json"
-    legacy = Path(out_dir) / "ioc_enrichment.json"
-    cache = {}
-    for pth in (cache_file, legacy):
-        try: cache = json.loads(pth.read_text(encoding="utf-8")); break
-        except Exception: pass
-    max_calls = int(os.environ.get("VT_MAX", 12)); delay = float(os.environ.get("VT_DELAY", 15.5)); max_sec = int(os.environ.get("VT_MAX_SEC", 480))
-    t0 = time.time(); calls = 0; dead = False
-    for c in cands:
-        v = c["value"]
-        e = cache.get(v, {})
-        if vt_key and not dead and "vt" not in e and calls < max_calls and time.time() - t0 < max_sec:
-            if calls: time.sleep(delay)
-            r = ioc_vt(c["kind"], v, vt_key); calls += 1
-            if r.get("error") == 429:
-                time.sleep(65); r = ioc_vt(c["kind"], v, vt_key)
-            if r.get("error") in (401, 403): dead = True; log("VirusTotal key rejected - skipping reputation checks")
-            elif "error" not in r: e["vt"] = r
-        if abuse_key and c["kind"] == "ip" and "abuse" not in e and calls < max_calls + 20:
-            r = ioc_abuse(v, abuse_key)
-            if "error" not in r: e["abuse"] = r
-        if e: cache[v] = e
-    try:
-        cache_file.parent.mkdir(exist_ok=True); cache_file.write_text(json.dumps(cache), encoding="utf-8")
-    except Exception: pass
-    rows = []
-    for c in cands:
-        e = cache.get(c["value"], {}); vt = e.get("vt"); ab = e.get("abuse")
-        mal, tot = (vt["mal"], vt["total"]) if vt else (None, None)
-        score = (ab or {}).get("score")
-        if vt and (mal >= 3 or (score or 0) >= 75): verdict = "MALICIOUS"
-        elif vt and (mal >= 1 or vt.get("sus", 0) >= 1 or (score or 0) >= 25): verdict = "SUSPICIOUS"
-        elif vt or ab: verdict = "No detections"
-        else: verdict = "not checked" + ("" if (vt_key or abuse_key) else " (no API key)")
-        country = (vt or {}).get("country") or (ab or {}).get("country") or "-"
-        asn = f"AS{vt['asn']} {vt.get('owner') or ''}".strip() if vt and vt.get("asn") else ((ab or {}).get("isp") or "-")
-        rows.append({"value": c["value"], "kind": c["kind"], "ctx": "; ".join(c["ctx"]), "mal": mal, "total": tot, "asn": asn, "country": country,
-                     "abuse": score, "verdict": verdict, "name": (vt or {}).get("name") or ""})
-    order = {"MALICIOUS": 0, "SUSPICIOUS": 1, "No detections": 2}
-    rows.sort(key=lambda r: order.get(r["verdict"], 3))
-    return rows
+            ts = rpt__ts(f)
+            for ip in set(cor_IP_RX.findall(txt)): add(ip, "ip", f.get("desc", ""), sev.upper(), ts, str(f.get("source", "")))
+            for h in {h.lower() for h in _IOC_HASH.findall(txt)}: add(h, "hash", f.get("desc", ""), sev.upper(), ts, str(f.get("source", "")))
+    for x in extra or []:                       # memory strings only support an address that is already flagged
+        if x.get("value") in out: add(x["value"], x["kind"], "Also present in memory", "MEDIUM", src="memory", n=x.get("count", 1))
+    return sorted(out.values(), key=lambda r: (-rank[r["sev"]], -r["count"]))[:limit]
 
 
 def ioc_table(rows):
-    hd = ["IOC", "Type", "Why it is listed", "VirusTotal (malicious / engines)", "ASN / Owner", "Country", "Verdict"]
-    out = []
-    for r in rows:
-        vt = f"{r['mal']} / {r['total']}" if r["mal"] is not None else "-"
-        if r.get("abuse") is not None: vt += f"  (AbuseIPDB {r['abuse']}%)"
-        out.append([r["value"] + (f" ({r['name']})" if r.get("name") else ""), r["kind"], r["ctx"][:110], vt, r["asn"][:50], r["country"], r["verdict"]])
-    return hd, out
+    hd = ["IOC", "Type", "Suspicious activity (what it did)", "Severity", "First seen", "Last seen", "Count", "Seen in"]
+    return hd, [[r["value"], r["kind"], "; ".join(f"{w} (x{n})" if n > 1 else w for w, n in r["what"].most_common(3)), r["sev"], r["first"] or "-",
+                 r["last"] or "-", str(r["count"]), ", ".join(r["src"])] for r in rows]
 
 
 def rpt_interpret(cats):
@@ -8831,8 +8618,7 @@ def rpt_narrative(os_type, data, groups, eps, cor, scope, ioc_rows):
                     (r"Whoami|Dumping of Sensitive Hives|Credential", "credential-access / discovery commands ran")):
         c = sum(g["count"] for g in groups if re.search(rx, f"{g['source']} {g['desc']}", re.I))
         if c: imp.append(f"{msg} ({c} event(s))")
-    bad = [r for r in (ioc_rows or []) if r["verdict"] in ("MALICIOUS", "SUSPICIOUS")]
-    if bad: imp.append("reputation checks flagged " + ", ".join(f"{r['value']} ({r['verdict'].lower()}, {r['country']})" for r in bad[:4]))
+    if ioc_rows: imp.append("suspicious activity was tied to " + ", ".join(f"{r['value']} ({next(iter(r['what']))})" for r in ioc_rows[:4]))
     if imp: N.append(("Impact and current state", "Observed effects: " + "; ".join(imp) + "."))
     return N
 
@@ -10026,8 +9812,6 @@ Examples:
     parser.add_argument("--hashes",    help="hashes.csv path")
     parser.add_argument("--output",    default="./forensics_output", help="Output folder")
     parser.add_argument("--tools-dir", default="./tools", help="Tools directory")
-    parser.add_argument("--vt-key",    help="VirusTotal API key")
-    parser.add_argument("--abuse-key", help="AbuseIPDB API key")
     parser.add_argument("--skip-setup",action="store_true", help="Skip tool download")
     parser.add_argument("--skip-memory",action="store_true",help="Skip memory analysis (faster)")
     parser.add_argument("--no-report",  action="store_true", help="Skip entry-point analysis + PDF report")
@@ -10195,10 +9979,6 @@ Examples:
         run_artifacts_analysis(args.artifacts, results)
         win_live_feed(_live, "artifacts", results, _marks, out)
 
-    # Threat Intel (last — uses all collected IPs/hashes)
-    if args.vt_key or args.abuse_key:
-        win_run_threat_intel(results, args.hashes, args.vt_key, args.abuse_key)
-
     # ── Save outputs ──────────────────────────────────────────────────────────
     # JSON
     json_path = out / "results.json"
@@ -10216,7 +9996,6 @@ Examples:
                 "chainsaw_hits": len(results["chainsaw"]),
                 "cisco_hits": len(results["cisco_hits"]),
                 "dns_suspicious": len(results["dns_hits"]),
-                "threat_intel": len(results["threat_intel"]),
             },
             "critical_findings": results["critical"][:200],
             "high_findings": results["high"][:200],
@@ -10225,7 +10004,6 @@ Examples:
             "hayabusa_hits": results["hayabusa"][:200],
             "external_ips": sorted(list(results["external_ips"])),
             "dns_hits": results["dns_hits"],
-            "threat_intel": results["threat_intel"],
         }, f, indent=2, default=str)
 
     # CSV
@@ -10280,7 +10058,6 @@ Examples:
   {win_C.GRN}🔍 HAYABUSA      : {len(results['hayabusa'])}{win_C.RST}
   {win_C.GRN}🔍 CHAINSAW      : {len(results['chainsaw'])}{win_C.RST}
   {win_C.GRN}🔍 DNS SUSPICIOUS: {len(results['dns_hits'])}{win_C.RST}
-  {win_C.RED}🧬 THREAT INTEL  : {len(results['threat_intel'])}{win_C.RST}
 {win_C.BOLD}{'═'*62}{win_C.RST}
   📊 Dashboard : {html_path}
   📋 JSON      : {json_path}
@@ -10300,7 +10077,7 @@ Examples:
         for c in results["cisco_hits"][:5]:
             print(f"  • [{c.get('severity','')}] {c.get('desc','')}")
 
-    _fin = uni_cli_finish(out, "windows", args.base or args.evtx or args.memory or "", html_path, getattr(args, "vt_key", None), getattr(args, "abuse_key", None))
+    _fin = uni_cli_finish(out, "windows", args.base or args.evtx or args.memory or "", html_path)
     print(f"\n{win_C.GRN}Report (PDF + DOCX + HTML):{win_C.RST} {Path(_fin).parent}\n  open: firefox {_fin}\n")
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -10880,7 +10657,7 @@ def lin_new_results():
         "critical":[], "high":[], "medium":[],
         "external_ips":set(), "suspicious_processes":[],
         "crontab_hits":[], "ssh_hits":[], "kernel_hits":[],
-        "timeline":[], "threat_intel":[],
+        "timeline":[],
         "discovery":{},
     }
 
@@ -11547,8 +11324,8 @@ def analyze_archives(files, results):
                     results["external_ips"].add(ip)
 
 
-def analyze_hashes_csv(files, results, vt_key=None):
-    """Analyze forensics_hashes.csv — check against VirusTotal"""
+def analyze_hashes_csv(files, results):
+    """Count the hashes in forensics_hashes.csv"""
     if not files: return
     lin_log("STEP", f"Hashes CSV ({len(files)} files)...")
 
@@ -11577,37 +11354,6 @@ def analyze_hashes_csv(files, results, vt_key=None):
 
     lin_log("OK", f"  {len(all_hashes)} hashes found")
     results["total_hashes"] = len(all_hashes)
-
-    if not vt_key:
-        lin_log("WARN", "  No VT key — hash reputation check skipped (add --vt-key)")
-        return
-
-    try:
-        import requests, time
-    except ImportError:
-        return
-
-    lin_log("INFO", f"  Checking first 40 hashes against VirusTotal...")
-    for item in all_hashes[:40]:
-        h = item["hash"]
-        try:
-            r = requests.get(
-                f"https://www.virustotal.com/api/v3/files/{h}",
-                headers={"x-apikey": vt_key}, timeout=10)
-            if r.status_code == 200:
-                attrs = r.json().get("data",{}).get("attributes",{})
-                stats = attrs.get("last_analysis_stats",{})
-                mal   = stats.get("malicious", 0)
-                name  = attrs.get("meaningful_name", item["file"] or h[:16])
-                if mal > 0:
-                    lin_add(results,"CRITICAL","HASH_VT",
-                        f"Malicious file detected: {name} ({mal} VT detections)",
-                        {"hash":h,"detections":mal,"name":name,"file":item["file"]}, "hashes.csv")
-                    results["threat_intel"].append({
-                        "hash":h,"name":name,"detections":mal,"source":"VirusTotal"})
-            time.sleep(16)  # Free tier: 4/min
-        except Exception as e:
-            lin_log("WARN", f"  VT error: {e}")
 
 
 def analyze_memory(files, results):
@@ -11704,36 +11450,6 @@ def _vol_syscall(out,results,dump):
             "Syscall table hooks — rootkit present!",{"output":out[:1000]},dump)
         add_tl(results,"","CRITICAL","ROOTKIT","Syscall hooked",out[:200])
 
-def lin_run_threat_intel(results, vt_key=None, abuse_key=None):
-    if not vt_key and not abuse_key: return
-    ips = [ip for ip in results["external_ips"] if not lin_is_private(ip)]
-    if not ips: return
-    lin_log("STEP", f"Threat Intel: {min(len(ips),30)} IPs...")
-    try:
-        import requests, time
-    except: return
-    for ip in list(ips)[:30]:
-        if vt_key:
-            try:
-                r = requests.get(f"https://www.virustotal.com/api/v3/ip_addresses/{ip}",
-                    headers={"x-apikey":vt_key}, timeout=8)
-                if r.status_code == 200:
-                    attrs = r.json().get("data",{}).get("attributes",{})
-                    mal   = attrs.get("last_analysis_stats",{}).get("malicious",0)
-                    if mal > 0:
-                        lin_add(results,"CRITICAL","THREAT_INTEL",
-                            f"Malicious IP (VT {mal}): {ip}",
-                            {"ip":ip,"malicious":mal,
-                             "country":attrs.get("country",""),
-                             "owner":attrs.get("as_owner","")},"")
-                        results["threat_intel"].append({
-                            "ip":ip,"malicious":mal,
-                            "country":attrs.get("country",""),
-                            "owner":attrs.get("as_owner",""),
-                            "source":"VirusTotal"})
-                time.sleep(16)
-            except: pass
-
 # ══════════════════════════════════════════════════════════════════════════════
 # DASHBOARD
 # ══════════════════════════════════════════════════════════════════════════════
@@ -11744,7 +11460,6 @@ def lin_generate_dashboard(results, discovered, output_dir):
     high = len(results["high"])
     med  = len(results["medium"])
     ips  = len(results["external_ips"])
-    ti   = len(results["threat_intel"])
     tl   = sorted(results["timeline"], key=lambda x: x.get("ts",""))
     tl_start = tl[0]["ts"]  if tl else "N/A"
     tl_end   = tl[-1]["ts"] if tl else "N/A"
@@ -11785,12 +11500,6 @@ def lin_generate_dashboard(results, discovered, output_dir):
     </tr>""" for ft,fps in sorted(discovered.items()) if fps)
 
     ip_tags = "".join(f'<span class="ip-tag">{ip}</span>' for ip in sorted(results["external_ips"])[:200])
-    ti_rows = "".join(f"""<tr>
-      <td class="mono">{t.get('ip','')}</td>
-      <td><span class="badge" style="background:#ff4444">{t.get('malicious','')}</span></td>
-      <td>{t.get('source','')}</td><td>{t.get('country','')}</td><td>{t.get('owner','')}</td>
-    </tr>""" for t in results["threat_intel"])
-
     import json as _json
     exp = _json.dumps({
         "generated":datetime.now().isoformat(),
@@ -11799,7 +11508,6 @@ def lin_generate_dashboard(results, discovered, output_dir):
         "timeline":tl[:1000],
         "critical_findings":results["critical"][:200],
         "external_ips":sorted(list(results["external_ips"])),
-        "threat_intel":results["threat_intel"],
         "crontab_hits":results["crontab_hits"],
         "ssh_hits":results["ssh_hits"],
         "kernel_hits":results["kernel_hits"],
@@ -11902,7 +11610,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="sc p"><div class="sn">{len(results['crontab_hits'])}</div><div class="sl">Crontab</div></div>
   <div class="sc c"><div class="sn">{len(results['ssh_hits'])}</div><div class="sl">SSH Keys</div></div>
   <div class="sc g"><div class="sn">{len(results['suspicious_processes'])}</div><div class="sl">Susp Proc</div></div>
-  <div class="sc r"><div class="sn">{ti}</div><div class="sl">TI Hits</div></div>
 </div>
 <div class="tabs">
   <div class="tab active" onclick="sw('tl',this)">⏱ Timeline ({len(tl)})</div>
@@ -11914,7 +11621,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="tab" onclick="sw('ssh',this)">🔑 SSH</div>
   <div class="tab" onclick="sw('cron',this)">⏰ Crontab</div>
   <div class="tab" onclick="sw('ips',this)">🌍 IPs ({ips})</div>
-  <div class="tab" onclick="sw('ti',this)">🎯 TI ({ti})</div>
 </div>
 
 <div id="tab-tl" class="tp active">
@@ -11993,11 +11699,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
 <div id="tab-ips" class="tp">
   <div style="margin-bottom:8px;font-size:12px;color:var(--dim)">{ips} external IPs</div>
   <div class="ip-cloud">{ip_tags or '<span class="dim">None</span>'}</div>
-</div>
-
-<div id="tab-ti" class="tp">
-  {'<div class="empty">No TI hits — add --vt-key</div>' if not results["threat_intel"] else
-   f'<div class="tw"><table><thead><tr><th>IP</th><th>Score</th><th>Source</th><th>Country</th><th>Owner</th></tr></thead><tbody>{ti_rows}</tbody></table></div>'}
 </div>
 
 </div>
@@ -12105,8 +11806,6 @@ Example:
     parser.add_argument("--base",      required=True,
                         help="Evidence base folder — tool auto-discovers everything inside")
     parser.add_argument("--output",    default="./linux_forensics_output")
-    parser.add_argument("--vt-key",    help="VirusTotal API key")
-    parser.add_argument("--abuse-key", help="AbuseIPDB API key")
     parser.add_argument("--tools-dir", default="./tools", help="Tools directory")
     parser.add_argument("--skip-setup",action="store_true", help="Skip requirement check/install")
     uni_add_engine_args(parser)
@@ -12208,16 +11907,13 @@ Example:
 
     # Hashes CSV
     analyze_hashes_csv(
-        discovered.get("HASHES",[]), results, args.vt_key)
+        discovered.get("HASHES",[]), results)
 
     analyze_memory(
         discovered.get("MEMORY_DUMP",[]), results)
     uni_live_feed(_live, "memory", results, _marks, vol_dir=UNI_CTX["vol_dir"])
     xt_run_all("linux", args.base, out, results, lin_log, args.tools_dir, discovered.get("MEMORY_DUMP", []), install=not args.skip_setup)
     uni_live_feed(_live, "external tools (yara / clamav / auditd / logins)", results, _marks)
-
-    if args.vt_key or args.abuse_key:
-        lin_run_threat_intel(results, args.vt_key, args.abuse_key)
 
     # ── STEP 3: Save outputs ──────────────────────────────────────────────────
     json_path = out/"results.json"
@@ -12232,7 +11928,6 @@ Example:
             "high":      results["high"][:300],
             "timeline":  results["timeline"],
             "external_ips": sorted(list(results["external_ips"])),
-            "threat_intel": results["threat_intel"],
             "crontab_hits": results["crontab_hits"],
             "ssh_hits":     results["ssh_hits"],
             "kernel_hits":  results["kernel_hits"],
@@ -12261,7 +11956,6 @@ Example:
   {lin_C.CYN}🌐 EXT IPs     : {len(results['external_ips'])}{lin_C.RST}
   {lin_C.MAG}⏰ CRONTAB     : {len(results['crontab_hits'])}{lin_C.RST}
   {lin_C.GRN}🔑 SSH KEYS    : {len(results['ssh_hits'])}{lin_C.RST}
-  {lin_C.RED}🧬 THREAT INTEL: {len(results['threat_intel'])}{lin_C.RST}
 {lin_C.BOLD}{'═'*60}{lin_C.RST}
   📊 Dashboard : {html_path}
   📋 JSON      : {json_path}
@@ -12272,7 +11966,7 @@ Example:
         print(f"{lin_C.RED}{lin_C.BOLD}🚨 TOP CRITICAL:{lin_C.RST}")
         for f in results["critical"][:8]:
             print(f"  • [{f['source']}] {f['desc'][:90]}")
-    _fin = uni_cli_finish(out, "linux", args.base, html_path, getattr(args, "vt_key", None), getattr(args, "abuse_key", None))
+    _fin = uni_cli_finish(out, "linux", args.base, html_path)
     print(f"\n{lin_C.GRN}Report (PDF + DOCX + HTML): {Path(_fin).parent}{lin_C.RST}\n  open: firefox {_fin}\n")
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -12459,7 +12153,7 @@ def mac_new_results():
         "critical":[], "high":[], "medium":[],
         "external_ips":set(), "suspicious_processes":[],
         "launch_items":[], "quarantine_hits":[], "kext_hits":[],
-        "ssh_hits":[], "timeline":[], "threat_intel":[],
+        "ssh_hits":[], "timeline":[],
         "discovery":{},
     }
 
@@ -12621,7 +12315,7 @@ def mac_analyze_install_history(files, results):
 def mac_generate_dashboard(results, discovered, output_dir):
     mac_log("HEAD", "Generating dashboard...")
     crit = len(results["critical"]); high = len(results["high"]); med = len(results["medium"])
-    ips  = len(results["external_ips"]); ti = len(results["threat_intel"])
+    ips  = len(results["external_ips"])
     tl   = sorted(results["timeline"], key=lambda x: x.get("ts",""))
     tl_start = tl[0]["ts"] if tl else "N/A"
     tl_end   = tl[-1]["ts"] if tl else "N/A"
@@ -12651,7 +12345,6 @@ def mac_generate_dashboard(results, discovered, output_dir):
         "critical_findings": results["critical"][:200],
         "external_ips": sorted(list(results["external_ips"])),
         "launch_items": results["launch_items"][:300],
-        "threat_intel": results["threat_intel"],
     }, default=str, ensure_ascii=False)
 
     alert = f'<div class="alert">🚨 {crit} CRITICAL findings — Immediate investigation required!</div>' if crit else ""
@@ -12711,7 +12404,6 @@ footer{{border-top:1px solid var(--border);padding:12px 28px;color:var(--dim);fo
   <div class="sc y"><div class="sn">{med}</div><div class="sl">Medium</div></div>
   <div class="sc b"><div class="sn">{ips}</div><div class="sl">Ext IPs</div></div>
   <div class="sc p"><div class="sn">{len(results['launch_items'])}</div><div class="sl">Launch Items</div></div>
-  <div class="sc r"><div class="sn">{ti}</div><div class="sl">TI Hits</div></div>
 </div>
 <div class="tabs">
   <div class="tab active" onclick="sw('all',this)">All Findings ({len(all_f)})</div>
@@ -12764,8 +12456,6 @@ Example:
 """)
     parser.add_argument("--base", required=True, help="Evidence base folder")
     parser.add_argument("--output", default="./macos_forensics_output")
-    parser.add_argument("--vt-key", help="VirusTotal API key")
-    parser.add_argument("--abuse-key", help="AbuseIPDB API key")
     parser.add_argument("--tools-dir", default="./tools", help="Tools directory")
     parser.add_argument("--skip-setup", action="store_true", help="Skip requirement check/install")
     uni_add_engine_args(parser)
@@ -12815,10 +12505,7 @@ Example:
         discovered.get("PASSWD",[]) + discovered.get("SUDOERS",[]), results)  # reused
     analyze_network_files(discovered, results)                        # reused
     analyze_processes(discovered.get("PROCESS_LIST",[]), results)     # reused
-    analyze_hashes_csv(discovered.get("HASHES",[]), results, args.vt_key)  # reused
-
-    if args.vt_key or args.abuse_key:
-        lin_run_threat_intel(results, args.vt_key, args.abuse_key)    # reused
+    analyze_hashes_csv(discovered.get("HASHES",[]), results)  # reused
 
     json_path = out/"results.json"
     with open(json_path,'w') as f:
@@ -12833,7 +12520,6 @@ Example:
             "timeline": results["timeline"],
             "external_ips": sorted(list(results["external_ips"])),
             "launch_items": results["launch_items"],
-            "threat_intel": results["threat_intel"],
         }, f, indent=2, default=str)
 
     csv_path = out/"findings.csv"
@@ -12857,7 +12543,6 @@ Example:
   {mac_C.BLU}🔵 MEDIUM       : {len(results['medium'])}{mac_C.RST}
   {mac_C.CYN}🌐 EXT IPs      : {len(results['external_ips'])}{mac_C.RST}
   {mac_C.MAG}🚀 LAUNCH ITEMS : {len(results['launch_items'])}{mac_C.RST}
-  {mac_C.RED}🧬 THREAT INTEL : {len(results['threat_intel'])}{mac_C.RST}
 {mac_C.BOLD}{'═'*60}{mac_C.RST}
   📊 Dashboard : {html_path}
   📋 JSON      : {json_path}
@@ -12868,7 +12553,7 @@ Example:
         print(f"{mac_C.RED}{mac_C.BOLD}🚨 TOP CRITICAL:{mac_C.RST}")
         for f in results["critical"][:8]:
             print(f"  • [{f['source']}] {f['desc'][:90]}")
-    _fin = uni_cli_finish(out, "macos", args.base, html_path, getattr(args, "vt_key", None), getattr(args, "abuse_key", None))
+    _fin = uni_cli_finish(out, "macos", args.base, html_path)
     print(f"\n{mac_C.GRN}Report (PDF + DOCX + HTML): {Path(_fin).parent}{mac_C.RST}\n  open: firefox {_fin}\n")
 
 
@@ -13582,7 +13267,7 @@ def _gen_report(jid):
         case = job.get('case')
         stem = f"{case}_report" if case else "forensics_report"
         scope = _load('scope.json')
-        blocks = rpt_blocks(osx, job['evidence'], data, job.get('summary') or {}, csecs, review, cor, mem_secs, case=case, scope=scope)
+        blocks = rpt_blocks(osx, job['evidence'], data, job.get('summary') or {}, csecs, review, cor, mem_secs, case=case, scope=scope, ioc_rows=ioc_flag(data, cor))
         job['docx_path'] = rpt_docx(blocks, out, stem)
         job['pdf_path'] = rpt_pdf(blocks, out, stem)
         job['report_state'] = 'ready'
@@ -13635,8 +13320,6 @@ def _run_job(job_id, cfg):
             if cfg.get('ai_provider') == 'ollama' or (cfg.get('ai_provider') == 'auto' and not cfg.get('ai_key')):
                 _ai_cfg_for(cfg, L)          # install / start Ollama + pull model if missing
             argv += _ai_args(cfg)
-        if cfg.get('vt_key'):     argv += ["--vt-key",    cfg['vt_key']]
-        if cfg.get('abuse_key'):  argv += ["--abuse-key", cfg['abuse_key']]
         if cfg.get('skip_setup'): argv += ["--skip-setup"]
         if cfg.get('skip_memory'):argv += ["--skip-memory"]
 
@@ -14590,26 +14273,6 @@ details[open] summary{color:var(--text2)}
     </div>
   </div>
 
-  <!-- API Keys -->
-  <div class="card" id="card-keys">
-    <div class="ch">
-      <div class="ch-icon cyan">🔑</div>API Keys
-      <span class="section-badge" style="margin-left:8px">optional</span>
-    </div>
-    <div class="cb">
-      <div class="fr">
-        <div>
-          <label>VirusTotal API Key</label>
-          <input type="password" id="vtk" placeholder="Leave blank to skip">
-        </div>
-        <div>
-          <label>AbuseIPDB API Key</label>
-          <input type="password" id="abk" placeholder="Leave blank to skip">
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- AI Provider -->
   <div class="card" id="card-ai">
     <div class="ch">
@@ -14870,7 +14533,7 @@ function acqToggle(){
   const net=(curMode==='acq'&&curDev==='net');
   const on=net && document.getElementById('awith').checked;
   document.getElementById('acq-an').style.display=on?'':'none';
-  ['card-keys','card-ai'].forEach(id=>{const e=document.getElementById(id); if(e) e.style.display=(curMode==='acq')?(on?'':'none'):'';});
+  ['card-ai'].forEach(id=>{const e=document.getElementById(id); if(e) e.style.display=(curMode==='acq')?(on?'':'none'):'';});
 }
 function setDev(d){
   curDev=d; const Q=(d==='q');
@@ -14913,8 +14576,7 @@ async function startAcq(){
   if(wa && (_p==='anthropic'||_p==='gemini') && !document.getElementById('aik').value.trim()){alert('Enter the API key for this AI provider.');return;}
   document.getElementById('acqbtn').disabled=true; lastLen=0; document.getElementById('log').innerHTML='';
   const body={os_type:curOS, output:document.getElementById('aop').value.trim(), analyze:wa, memory:document.getElementById('amem').checked, procs:'', fuji:false};
-  if(wa){ Object.assign(body,{case_name:document.getElementById('acase').value.trim(), ai_provider:_p, ai_key:document.getElementById('aik').value.trim(),
-    vt_key:document.getElementById('vtk').value.trim(), abuse_key:document.getElementById('abk').value.trim()}); }
+  if(wa){ Object.assign(body,{case_name:document.getElementById('acase').value.trim(), ai_provider:_p, ai_key:document.getElementById('aik').value.trim()}); }
   const r=await fetch('/api/acquire',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json(); document.getElementById('acqbtn').disabled=false;
   if(d.error){alert(d.error);return;}
@@ -14945,8 +14607,6 @@ async function startJob(){
     memory_os: document.getElementById('mem-os').value,
     output:document.getElementById('op').value.trim(),
     case_name:document.getElementById('case').value.trim(),
-    vt_key:document.getElementById('vtk').value.trim(),
-    abuse_key:document.getElementById('abk').value.trim(),
     skip_setup:false,
     skip_memory:document.getElementById('sm').checked,
   })});
@@ -15205,8 +14865,6 @@ def _start_analysis_job(cfg):
     JOBS[jid]['thread'] = th
     JOBS[jid]['report_state'] = 'none'
     JOBS[jid]['ai'] = {'ai_provider': cfg.get('ai_provider', 'none'), 'ai_key': cfg.get('ai_key', '')}
-    JOBS[jid]['vt_key'] = cfg.get('vt_key') or ''
-    JOBS[jid]['abuse_key'] = cfg.get('abuse_key') or ''
     th.start()
     return jid
 
@@ -15272,8 +14930,7 @@ def _run_acq(jid, cfg):
         if cfg.get('analyze'):
             acfg = {'os_type': osl, 'evidence': job['evidence'], 'case_name': cfg.get('case_name') or '',
                     'output': str(base) if case else str(Path(base) / f"{Path(output).name}_analysis"),
-                    'ai_provider': cfg.get('ai_provider', 'none'), 'ai_key': cfg.get('ai_key', ''),
-                    'vt_key': cfg.get('vt_key', ''), 'abuse_key': cfg.get('abuse_key', '')}
+                    'ai_provider': cfg.get('ai_provider', 'none'), 'ai_key': cfg.get('ai_key', '')}
             log.append("[?] Starting the analysis automatically on the collected artifacts...")
             job['next_job'] = _start_analysis_job(acfg)
         else:

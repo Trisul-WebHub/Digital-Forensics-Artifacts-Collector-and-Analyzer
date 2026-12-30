@@ -203,12 +203,17 @@ def correlate(r):
     elif not any(k in r["coverage"] for k in CORE.get(r["os"], ("Login and system logs", "Web logs", "Security"))): v = "Inconclusive: nothing was flagged, but the main security logs are missing"
     else: v = "No clear sign of compromise in the evidence supplied"
     r["verdict"] = v; r["counts"] = Counter(SEV[g["sev"]] for g in r["groups"])
-    ips, fl = defaultdict(set), defaultdict(set)
+    flagged = {}
     for g in r["groups"]:
         if g["sev"] < MEDIUM: continue
-        for i in g["ips"]: ips[i].add(g["title"])
-        for f in g["files"]: fl[f].add(g["title"])
-    r["iocs"] = [("IP address", i, "; ".join(sorted(t))) for i, t in sorted(ips.items())] + [("File or path", f, "; ".join(sorted(t))) for f, t in sorted(fl.items())]
+        for kind, vals in (("IP address", g["ips"]), ("File or path", g["files"])):
+            for v in vals:
+                x = flagged.setdefault((kind, v), dict(type=kind, value=v, sev=INFO, did=[], first=None, last=None, count=0, srcs=[]))
+                x["sev"] = max(x["sev"], g["sev"]); x["count"] += g["count"]
+                if g["title"] not in x["did"]: x["did"].append(g["title"])
+                x["srcs"] += [q for q in g["srcs"] if q not in x["srcs"]]
+                if g["first"]: x["first"] = min(x["first"] or g["first"], g["first"]); x["last"] = max(x["last"] or g["last"], g["last"])
+    r["iocs"] = sorted(flagged.values(), key=lambda x: (-x["sev"], x["type"], x["value"]))
 
 def cell(v):
     """Evidence is attacker-controlled: stop spreadsheet programs from running it as a formula."""
@@ -221,8 +226,9 @@ def write_data(r, c, hashes, root, out):
     iso = lambda t: t.astimezone(r["tz"]).isoformat(timespec="seconds") if t else ""
     w("timeline.csv", ["time", "severity", "category", "attack_id", "finding", "detail", "source"], [(iso(f["ts"]), SEV[f["sev"]], f["cat"], f["mitre"], f["title"], f["detail"], f["src"]) for f in sorted(c.findings, key=lambda f: (f["ts"] is None, f["ts"] or 0))])
     w("findings.csv", ["severity", "category", "attack_id", "finding", "count", "first", "last", "detail", "sources"], [(SEV[g["sev"]], g["cat"], g["mitre"], g["title"], g["count"], iso(g["first"]), iso(g["last"]), g["detail"], "; ".join(g["srcs"])) for g in r["groups"]])
-    w("iocs.csv", ["type", "indicator", "seen_in"], r["iocs"])
+    ioc = [dict(type=x["type"], indicator=x["value"], severity=SEV[x["sev"]], activity="; ".join(x["did"]), first=iso(x["first"]), last=iso(x["last"]), count=x["count"], sources="; ".join(x["srcs"][:5])) for x in r["iocs"]]
+    w("iocs.csv", ["type", "indicator", "severity", "activity", "first", "last", "count", "sources"], [x.values() for x in ioc])
     w("evidence_hashes.csv", ["file", "sha256"], [(os.path.relpath(p, root), h) for p, h in sorted(hashes.items())])
-    js = dict(host=r["host"], os=r["os"], verdict=r["verdict"], counts=r["counts"], notes=r["notes"], gaps=r["gaps"], iocs=r["iocs"],
+    js = dict(host=r["host"], os=r["os"], verdict=r["verdict"], counts=r["counts"], notes=r["notes"], gaps=r["gaps"], iocs=ioc,
               findings=[{**{k: g[k] for k in ("rule", "cat", "title", "detail", "count", "mitre", "srcs")}, "severity": SEV[g["sev"]], "first": iso(g["first"]), "last": iso(g["last"]), "ips": sorted(g["ips"])} for g in r["groups"]])
     with open(os.path.join(out, "results.json"), "w", encoding="utf-8") as f: json.dump(js, f, indent=1, ensure_ascii=False)
