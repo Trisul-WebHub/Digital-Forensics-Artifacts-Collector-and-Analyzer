@@ -7,15 +7,16 @@ Use it only on systems you are authorised to examine.
 
 *Demo report made from synthetic data.*
 
-## Two ways to analyse
+## How it works
 
-| | Main tool (web GUI) | Universal engine |
-|---|---|---|
-| Start | `python3 forensics_master_FINAL.py`, then open http://localhost:5000 | **Universal** tab in the GUI, or `./start.sh` |
-| Systems | Windows, Linux, macOS | Also ESXi and BSD |
-| Needs on the target | Python | Nothing: shell script or PowerShell |
-| Strength | Hayabusa, Chainsaw, YARA, AI review | Fast first answer: likely entry point, timeline, web/IIS attacks, ransomware, missing evidence |
-| Internet | Downloads tools; a cloud AI provider, if chosen, receives findings | None (Volatility may download symbols) |
+Start `python3 forensics_master_FINAL.py`, open http://localhost:5000, give the evidence folder, `.zip` or `.tar.gz` and press **Start Analysis**. The operating system is recognised automatically and you get one report.
+
+1. **Quick check** (all systems): likely entry point, timeline, web/IIS attacks, ransomware, missing evidence.
+2. **Detailed analysis** (Windows, Linux, macOS): Hayabusa, Chainsaw, YARA, memory, correlation and an optional AI review. ESXi and BSD are covered by step 1 only.
+
+A finding made by both steps is counted once.
+
+**Internet:** step 2 downloads its tools the first time, and a cloud AI provider, if you choose one, receives findings. For an offline analysis use the command line below; only Volatility may download symbols there.
 
 ## Setup
 
@@ -26,9 +27,9 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-The universal engine is tested on Python 3.12.
+Tested on Python 3.12.
 
-## Universal engine
+## Command line (quick check only, works offline)
 
 ```bash
 ./start.sh                                          # menu: operating system, this or another device, path
@@ -50,7 +51,7 @@ Results are `Compromise indicated`, `Suspicious activity found`, `No clear sign`
 
 ## Indicators (IOCs)
 
-Both engines list IOCs near the top of the report with the suspicious activity each one was tied to, its severity, first and last time and count. They are flagged from the evidence only. Nothing is sent to a reputation service, so check an indicator yourself before blocking it.
+IOCs are listed near the top of the report with the suspicious activity each one was tied to, its severity, first and last time and count. They are flagged from the evidence only. Nothing is sent to a reputation service, so check an indicator yourself before blocking it.
 
 ## Limits
 
@@ -62,7 +63,7 @@ Both engines list IOCs near the top of the report with the suspicious activity e
 ## Tests
 
 ```bash
-python3 -W ignore -m unittest tests.test_ufir tests.test_web
+python3 -W ignore -m unittest tests.test_ufir tests.test_web tests.test_linux_rules tests.test_main_iocs tests.test_windows_rules
 ```
 
 ## License

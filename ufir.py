@@ -50,7 +50,7 @@ def analyze(a, ev=None):
     out = a.report_dir or os.path.join(os.path.dirname(os.path.abspath(ev)), f"{base}_report_{datetime.now():%Y%m%d_%H%M%S}")
     if os.path.isdir(ev) and os.path.realpath(out).startswith(os.path.realpath(ev) + os.sep): die("the report folder must be outside the evidence folder")
     if os.path.exists(out) and os.listdir(out): die(f"{out} is not empty")
-    r = A.analyse(ev, out, tz, a.memory, a.iocs); made = R.write(r, out, a.case, a.analyst)
+    r = A.analyse(ev, out, tz, a.memory, a.iocs); made = [] if a.data_only else R.write(r, out, a.case, a.analyst)
     n = r["counts"]; print(f"\nResult: {r['verdict']}\nCritical {n['Critical']}, High {n['High']}, Medium {n['Medium']}, Low {n['Low']}")
     if r["entry"]: print(f"Likely entry ({r['entry']['confidence'].lower()}): {r['entry']['finding']['title']} {', '.join(sorted(r['entry']['finding']['ips']))}")
     for m in made: print("Report: " + m)
@@ -180,6 +180,7 @@ def main(argv=None):
     def an(q):
         q.add_argument("--report-dir", help="new folder for the report"); q.add_argument("--tz", help="time zone of the host, e.g. +05:30 (default: read from the evidence)")
         q.add_argument("--memory", action="store_true", help="analyse memory images with Volatility 3 (slow)"); q.add_argument("--iocs", help="text file of known-bad IPs, domains, file names or SHA-256, one per line")
+        q.add_argument("--data-only", action="store_true", help=argparse.SUPPRESS)        # used by the GUI, which writes the report itself
         q.add_argument("--case", default="", help="case name for the report"); q.add_argument("--analyst", default="", help="your name for the report")
     q = s.add_parser("run", help="collect, analyse and report in one step"); co(q); an(q); q.set_defaults(f=lambda a: analyze(a, collect(a)))
     q = s.add_parser("collect", help="collect evidence only"); co(q); q.set_defaults(f=collect)

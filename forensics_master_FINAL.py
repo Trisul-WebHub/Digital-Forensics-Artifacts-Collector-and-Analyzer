@@ -1030,7 +1030,7 @@ MALWARE_PATTERNS = [
 ]
 
 SUSP_EVTX = {
-    4625:("HIGH","Failed Login"),4648:("MEDIUM","Explicit Cred Use"),
+    4625:("MEDIUM","Failed Login"),4648:("MEDIUM","Explicit Cred Use"),
     4720:("HIGH","User Created"),4732:("HIGH","Added to Admin Group"),
     4688:("MEDIUM","Process Creation"),4697:("HIGH","Service Installed"),
     7045:("HIGH","New Service"),4103:("HIGH","PS Module Log"),
@@ -1464,13 +1464,15 @@ def run_hayabusa(evtx_dir, output_dir, hayabusa_bin, results):
     _parse_cisco_evtx_direct(evtx_dir, results)
     win_log("OK", f"  Total EDR events: {len(results['cisco_hits'])}")
 
+HAYA_LEVEL = {"CRIT": "CRITICAL", "EMER": "CRITICAL", "EMERGENCY": "CRITICAL", "MED": "MEDIUM"}      # newer Hayabusa versions abbreviate
+
 def _parse_hayabusa_csv(csv_path, results):
     count = 0
     try:
         with open(csv_path, newline='', encoding='utf-8', errors='ignore') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                level = (row.get('Level') or row.get('level') or '').strip().upper()
+                level = (row.get('Level') or row.get('level') or '').strip().upper(); level = HAYA_LEVEL.get(level, level)
                 title = (row.get('RuleTitle') or row.get('rule_title') or
                          row.get('Title') or row.get('title') or '').strip()
                 ts    = (row.get('Timestamp') or row.get('timestamp') or '').strip()
@@ -1490,7 +1492,7 @@ def _parse_hayabusa_csv(csv_path, results):
                         "rule": rule, "eid": eid
                     }
                     results["hayabusa"].append(entry)
-                    win_add(results, sev, "HAYABUSA", f"[{level}] {title}",
+                    if level != "LOW": win_add(results, sev, "HAYABUSA", f"[{level}] {title}",      # LOW rows stay in the Hayabusa timeline
                         {"timestamp": ts, "computer": comp, "detail": detail[:300],
                          "eid": eid, "rule": rule}, csv_path)
                     count += 1
@@ -1557,7 +1559,7 @@ def _parse_hayabusa_json(json_path, results):
                               obj.get('Provider', obj.get('provider', ''))))).lower()
                     rule    = str(obj.get('RuleTitle', obj.get('rule_title',
                               obj.get('Title', obj.get('title', ''))))).lower()
-                    level   = str(obj.get('Level', obj.get('level', ''))).upper()
+                    level   = str(obj.get('Level', obj.get('level', ''))).upper(); level = HAYA_LEVEL.get(level, level)
                     details = obj.get('Details', obj.get('details', obj.get('EventData', {})))
                     ts      = obj.get('Timestamp', obj.get('timestamp', ''))
                     computer= obj.get('Computer', obj.get('computer', ''))
@@ -1640,7 +1642,7 @@ def _parse_hayabusa_json(json_path, results):
 def _parse_cisco_evtx_direct(evtx_dir, results):
     """Directly parse EDR EVTX files using python-evtx as fallback"""
     try:
-        from Evtx.Evtx import Evtx
+        from ufir.fastevtx import Evtx
         import xml.etree.ElementTree as ET
     except ImportError:
         return
@@ -1812,8 +1814,9 @@ def run_chainsaw(evtx_dir, output_dir, chainsaw_bin, sigma_dir, mapping, results
         if out.strip() and rc == 0:
             _parse_chainsaw_output(out, kw, results)
 
+    levels = _rule_levels(sigma_dir, bin_dir)
     for csv_file in chainsaw_out.rglob("*.csv"):
-        _parse_chainsaw_csv(csv_file, results)
+        _parse_chainsaw_csv(csv_file, results, levels)
 
     win_log("OK", f"  Chainsaw: {len(results['chainsaw'])} findings")
 
@@ -1841,7 +1844,8 @@ def _parse_chainsaw_output(output, keyword, results):
         if key in seen: continue
         seen.add(key); n += 1
         if n > 40: break
-        win_add(results, "HIGH", "CHAINSAW", f"Chainsaw search [{keyword}] EID {eid}: {str(txt)[:160]}",
+        hit = any(rx.search(str(txt)) for rx, _ in MALWARE_PATTERNS) or keyword == "mimikatz"       # the word alone proves nothing
+        win_add(results, "HIGH" if hit else "MEDIUM", "CHAINSAW", f"Chainsaw search [{keyword}] EID {eid}: {str(txt)[:160]}",
                 {"keyword": keyword, "eid": str(eid), "timestamp": str(ts)[:19].replace("T", " "), "computer": str(sysd.get("Computer", "")), "line": str(txt)[:300]}, "chainsaw_search")
         results["chainsaw"].append({"keyword": keyword, "eid": str(eid), "line": str(txt)[:200]})
 
@@ -1849,7 +1853,19 @@ def _parse_chainsaw_output(output, keyword, results):
 _CS_CRIT = re.compile(r"mimikatz|ransom|lsass|credential|dcsync|shadow ?cop|log (?:clear|delet)|clearing|cobalt|meterpreter|psexec|pass.the|kerberoast|ntds|sam (?:hive|dump)|defender.*(?:disabl|tamper)", re.I)
 
 
-def _parse_chainsaw_csv(csv_path, results):
+def _rule_levels(*dirs):
+    """Rule title -> level. Chainsaw's CSV does not say how serious a rule is, the rule file does."""
+    out = {}
+    for d in dirs:
+        for q in (Path(d).rglob("*.yml") if d and Path(d).exists() else []):
+            try: x = q.read_text(encoding="utf-8", errors="ignore")
+            except OSError: continue
+            a, b = re.search(r"^title:\s*(.+?)\s*$", x, re.M), re.search(r"^level:\s*(\w+)", x, re.M)
+            if a and b: out[a[1].strip("'\"").lower()] = b[1].upper()
+    return out
+
+
+def _parse_chainsaw_csv(csv_path, results, levels=None):
     """Chainsaw v2 CSV: timestamp, detections, path, count, Event.* columns (older versions: name/level)."""
     try:
         with open(csv_path, newline='', encoding='utf-8', errors='ignore') as f:
@@ -1857,7 +1873,7 @@ def _parse_chainsaw_csv(csv_path, results):
             for row in reader:
                 low = {(k or "").lower(): (v or "") for k, v in row.items()}
                 name = (low.get("detections") or low.get("name") or low.get("rule") or low.get("title") or low.get("rule_title") or "").strip()
-                if not name: continue
+                if not name or "Universal forensics collector" in str(low): continue        # this tool's own collection script
                 level = (low.get("level") or low.get("severity") or "").strip().upper()
                 ts = (low.get("timestamp") or low.get("system_time") or "").strip()[:19].replace("T", " ")
                 bits = []
@@ -1865,10 +1881,14 @@ def _parse_chainsaw_csv(csv_path, results):
                     if v and any(x in k for x in ("commandline", "image", "targetfilename", "scriptblock", "servicename", "imagepath", "targetobject", "user", "computer", "eventid")):
                         bits.append(f"{k.split('.')[-1]}={v[:110]}")
                 detail = " | ".join(bits[:7]) or str(row)[:300]
-                if level in ("CRITICAL", "HIGH"): sev = "CRITICAL" if level == "CRITICAL" else "HIGH"
-                else: sev = "CRITICAL" if _CS_CRIT.search(name) else "HIGH"
+                if not level:                         # several rules can share one row: take the most serious
+                    order = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL")
+                    found = [v for v in ((levels or {}).get(n.strip().lower()) for n in name.split(";")) if v in order]
+                    level = min(found, key=order.index) if found else ""
+                sev = level if level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL") else "HIGH" if _CS_CRIT.search(name) else "MEDIUM"
                 cnt = low.get("count", "")
                 results["chainsaw"].append({"name": name, "level": level, "timestamp": ts, "detail": detail[:300]})
+                if sev in ("LOW", "INFORMATIONAL"): continue      # stays in the Chainsaw output, not a finding
                 win_add(results, sev, "CHAINSAW", f"Chainsaw: {name}" + (f" (x{cnt})" if cnt and cnt != "1" else ""),
                         {"level": level, "timestamp": ts, "detail": detail[:300], "evtx": low.get("path", "")[-80:]}, csv_path)
     except Exception as e:
@@ -2096,9 +2116,18 @@ PRIORITY_EVTX = [
     "Microsoft-Windows-WindowsUpdateClient_Operational.evtx",
 ]
 
+EVTX_SOURCE = {104: "Microsoft-Windows-Eventlog", 1102: "Microsoft-Windows-Eventlog", 7045: "Service Control Manager", 3: "Microsoft-Windows-Sysmon"}
+SUSP_SVC_RE = re.compile(r"\\(?:temp|tmp|users|public|programdata|perflogs|\$recycle\.bin)\\|\\\\|%comspec%|\b(?:cmd|powershell|pwsh|mshta|rundll32|regsvr32|wscript|cscript)(?:\.exe)?\b|psexe", re.I)
+
+def evtx_is_from(eid, root, ns):
+    """Event numbers are reused by unrelated programs (104 is also a disk cache statistic), so check who wrote the event."""
+    p = root.find(".//e:Provider", ns); name = (p.get("Name") or "") if p is not None else ""
+    if eid in (4103, 4104): return "powershell" in name.lower()
+    return name.lower() == EVTX_SOURCE.get(eid, "Microsoft-Windows-Security-Auditing").lower()
+
 def _parse_single_evtx(evtx_path, is_cisco=False):
     """Parse a single EVTX file — returns list of findings"""
-    from Evtx.Evtx import Evtx
+    from ufir.fastevtx import Evtx
     import xml.etree.ElementTree as ET
 
     ns = {"e":"http://schemas.microsoft.com/win/2004/08/events/event"}
@@ -2143,9 +2172,18 @@ def _parse_single_evtx(evtx_path, is_cisco=False):
                                 findings.append({"type":"IP","ip":ip})
                         continue
 
-                    # Standard suspicious EIDs
-                    if eid in SUSP_EVTX:
+                    # Standard suspicious EIDs; an event number only has this meaning in its own log
+                    if eid in SUSP_EVTX and evtx_is_from(eid, root, ns):
                         sev, desc = SUSP_EVTX[eid]
+                        if eid in (4103, 4104):
+                            if "Universal forensics collector" in full: continue        # this tool's own collection script
+                            pname = next((n for rx, n in MALWARE_PATTERNS if rx.search(full)), None)
+                            if not pname: continue                                      # ordinary PowerShell use
+                            if pname in ("PowerShell IEX", "Script Host"): sev = "MEDIUM"      # one common word; downloads and encoded commands stay HIGH
+                            desc = f"{desc}: {pname}"
+                        if eid in (7045, 4697):
+                            if re.fullmatch(r"(?:win)?pmem\w*", edata.get("ServiceName", ""), re.I): continue      # RAM capture driver
+                            if not SUSP_SVC_RE.search(edata.get("ImagePath") or edata.get("ServiceFileName") or ""): sev = "MEDIUM"
                         if eid == 4688:
                             cmdline = edata.get("CommandLine","")
                             matched = None
@@ -2192,7 +2230,7 @@ def _parse_single_evtx(evtx_path, is_cisco=False):
 def run_evtx_analysis(evtx_dir, results):
     win_log("HEAD", "Running deep EVTX analysis (python-evtx) with parallel processing...")
     try:
-        from Evtx.Evtx import Evtx
+        from ufir.fastevtx import Evtx
         import xml.etree.ElementTree as ET
     except ImportError:
         win_log("WARN", "python-evtx not installed — skipping")
@@ -3667,7 +3705,7 @@ def epr_collect_events(evtx_dir, log=print):
     """Scan EVTX files. Returns (events, coverage). coverage[file] = first/last/records/role."""
     events, coverage = [], {}
     try:
-        from Evtx.Evtx import Evtx
+        from ufir.fastevtx import Evtx
     except ImportError:
         log("WARN", "python-evtx missing - EVTX re-scan skipped (pip install python-evtx)")
         return events, coverage
@@ -6392,11 +6430,11 @@ def cor_scan_evtx(evtx_dir, tokens, log, max_sec=None):
     res = {"hits": [], "procs": [], "logons": {}, "coverage": {}, "scanned": 0, "partial": False, "hosts": Counter()}
     if not evtx_dir or not Path(evtx_dir).exists(): return res
     try:
-        from Evtx.Evtx import Evtx
+        from ufir.fastevtx import Evtx
     except ImportError:
         try: subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "-q", "python-evtx"], capture_output=True, timeout=180)
         except Exception: pass
-        try: from Evtx.Evtx import Evtx
+        try: from ufir.fastevtx import Evtx
         except ImportError:
             log("WARN", "python-evtx missing - event-log pivot skipped (pip install python-evtx)"); return res
     toks = sorted({t for t in tokens if t and len(t) >= 4}, key=len, reverse=True)
@@ -7518,6 +7556,7 @@ def uni_memory_analysis(os_type, dumps, vol_dir, log, live=None):
 # REPORT MODEL v2 — grouped / de-duplicated / narrative report (same for every OS)
 # ═══════════════════════════════════════════════════════════════════════════
 rpt_NOISE = [  # (bucket name, regex on "source desc data") -> informational, collapsed into one line
+    ("Traces of this tool collecting the evidence", re.compile(r"Universal forensics collector for Windows|Svc: (?:win)?pmem\w* ¦ Path: \S*\\Temp\\pme\w+\.tmp", re.I)),
     ("AppX/MSIX package installs", re.compile(r"MSIX|AppX Package|AppxMetadata", re.I)),
     ("Driver / system service registrations flagged by generic rules", re.compile(r"Suspicious Service (?:Path|Name)[\s\S]*(?:DriverStore|%SystemRoot%|\\System32\\|\\SysWOW64\\|\\Windows\\System32)", re.I)),
     ("Microsoft Defender service paths", re.compile(r"Service with suspicious path[\s\S]*Windows Def", re.I)),
@@ -7661,8 +7700,14 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
         tt = ce.get("time"); tt = epr_fmt(tt) if isinstance(tt, datetime) else tt
         sig.insert(0, f"Entry point ({ce['status'].lower()}): {ce.get('vector')} at {tt}.")
     elif ce.get("status") in ("PARTIAL", "NOT DETERMINED"):
-        sig.insert(0, "Entry point could not be proven from the supplied evidence - see the Incident Narrative for the closest correlated log evidence and what is missing.")
+        if not (data.get("quick") or {}).get("entry"): sig.insert(0, "Entry point could not be proven from the supplied evidence - see the Incident Narrative for the closest correlated log evidence and what is missing.")
     if bad_ioc: sig.append("Suspicious indicators: " + "; ".join(f"{r['value']} - {next(iter(r['what']))}" for r in bad_ioc[:4]) + ".")
+    qk = data.get("quick") or {}
+    if qk.get("entry") and ce.get("status") not in ("DETERMINED", "PROBABLE"):
+        q_ = qk["entry"]
+        sig.insert(0, f"Likely entry point ({q_['confidence'].lower()} evidence, based on timing; an analyst must confirm it): {q_['title']}" + (f" from {', '.join(q_['ips'])}" if q_["ips"] else "") + f" at {q_['time']}.")
+    if qk.get("both"): sig.append(f"{qk['both']} finding(s) were reported independently by both the quick check and the detailed analysis.")
+    if not groups and str(qk.get("verdict", "")).startswith(("Inconclusive", "No result")): sig.append(qk["verdict"] + ".")
     if not sig: sig = ["No high-confidence attacker activity was identified in the supplied evidence."]
     B.append(("b", sig))
     B.append(("t", ["Metric", "Value"], [
@@ -7684,6 +7729,7 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
             ioc.append([i["kind"], i["name"], (i["path"] or "")[:110], "; ".join(i["reasons"])[:150]])
     for r in (data.get("registry_hits") or [])[:25]:
         ioc.append(["registry", str(r.get("name", ""))[:40], f"{r.get('key', '')}"[:110], str(r.get("data", ""))[:150]])
+    ioc += [r for r in qk.get("files") or [] if not any(r[2] == x[2] for x in ioc)]
     B.append(("h2", "Host-based IOCs (files, processes, persistence)"))
     B.append(("t", ["Type", "Indicator", "Location", "Why"], ioc or [["-", "No host indicator reached the reporting threshold", "", ""]]))
 
@@ -7698,6 +7744,9 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
         if scope.get("coverage"):
             B.append(("h2", "Log coverage (time range actually present in each log)"))
             B.append(("t", ["Log", "Records scanned", "First event", "Last event"], scope["coverage"][:40]))
+
+    if qk.get("notes"):
+        B.append(("h2", "Notes on the evidence")); B.append(("b", qk["notes"][:25]))
 
     # 3 ---------------------------------------------------------------- incident narrative
     H1("Incident Narrative - what happened and how")
@@ -8491,7 +8540,7 @@ def rw_run(job, aid, t_from, t_to, use_ai):
         ce = (cw or {}).get("entry") or {}
         kpis = [("Overall risk", lvl, {"CRITICAL": "#f85149", "HIGH": "#f97316", "MEDIUM": "#e3b341", "LOW": "#3fb950"}[lvl]), ("Critical (unique)", crit_u, "#f85149"),
                 ("High (unique)", high_u, "#f97316"), ("Attack windows", len(eps), "#79c0ff"), ("Indicators", len((cw or {}).get("indicators", {})), "#a5d6ff"),
-                ("Entry point", ce.get("status", "n/a"), "#e6edf3"), ("Flagged IOCs", len(ioc_rows), "#f85149"),
+                ("Entry point", ce.get("status", "n/a") if ce.get("status") in ("DETERMINED", "PROBABLE") or not (dw.get("quick") or {}).get("entry") else "LIKELY", "#e6edf3"), ("Flagged IOCs", len(ioc_rows), "#f85149"),
                 ("Narrative", "analyst-written" if a["ai"] else "rule-based", "#8b949e")]
         series, step = rw_series(dw, t0, t1) if t0 else ([], 3600)
         host = ", ".join((scope or {}).get("hosts", [])[:2]) or "host n/a"
@@ -13379,8 +13428,9 @@ def _run_job(job_id, cfg):
     try:
         UNI_CTX['web'] = True
         UNI_CTX['denied'] = []
-        os_type  = cfg['os_type']
-        evidence = cfg['evidence']
+        os_type  = cfg.get('os_type') or 'auto'
+        evidence = str(Path(str(cfg['evidence']).strip().strip('\'"')).expanduser())
+        if not Path(evidence).exists(): raise FileNotFoundError(f"Evidence path not found: {evidence}")
         try:
             if os_type != 'memory':
                 _nb, _ex = uni_unreadable(evidence)
@@ -13400,7 +13450,38 @@ def _run_job(job_id, cfg):
         job.update({'output_dir': output, 'status': 'running',
                     'os_type': os_type, 'evidence': evidence})
 
-        L("HEAD", f"Starting {os_type.upper()} analysis")
+        # Step 1: quick check with the universal engine; it also recognises the operating system
+        from ufir import combine
+        q, q_notes, deep = None, [], True
+        if os_type == 'auto' and Path(evidence).is_file() and combine.dumps_in(evidence): os_type = 'memory'
+        if os_type != 'memory':
+            L("HEAD", "Step 1 of 2: quick check")
+            try:
+                q = combine.quick(evidence, Path(output) / 'supporting_data' / 'quick_check', lambda m: L("INFO", m), lambda p: job.setdefault('procs', []).append(p))
+            except Exception as ex:
+                if job.get('cancel'): raise JobStopped()
+                if os_type == 'auto' or Path(evidence).is_file(): raise RuntimeError(f"The evidence could not be read: {ex}")
+                L("WARN", f"Quick check failed: {ex}"); q_notes.append(f"The quick check failed, so its results are missing: {ex}")
+            if job.get('cancel'): raise JobStopped()
+        if q:
+            evidence = q['root']                       # an archive has been unpacked
+            dumps = combine.dumps_in(evidence)
+            if os_type == 'auto':
+                os_type = 'memory' if dumps and q['os'] == 'unknown' else q['os']
+                L("OK", f"Recognised: {'RAM image only' if os_type == 'memory' else combine.NAMES.get(os_type, os_type)}")
+            if os_type == 'memory': q = None
+            else:
+                deep = os_type in (*combine.DEEP, 'kali')
+                from ufir.analyze import cut_dump
+                bad = [(d, w) for d in dumps for w in [cut_dump(d)] if w]
+                for d, w in bad:
+                    q_notes.append(f"The RAM image {Path(d).name} is incomplete: {w}."); L("WARN", q_notes[-1])
+                if bad and len(bad) == len(dumps): cfg = dict(cfg, skip_memory=True)
+        if os_type == 'memory':
+            cfg = dict(cfg, memory_path=evidence, memory_os=cfg.get('memory_os') or ('linux' if evidence.lower().endswith('.lime') else 'windows'))
+        job['os_type'] = os_type
+
+        L("HEAD", f"Step 2 of 2: detailed {os_type.upper()} analysis" if deep else f"{combine.NAMES.get(os_type, os_type)}: covered by the quick check, there is no detailed step for this system")
         L("INFO",  f"Evidence : {evidence}")
         L("INFO",  f"Output   : {output}")
 
@@ -13620,6 +13701,7 @@ Suspicious: <b class="{'crit' if suspicious_count else 'ok'}">{suspicious_count}
 </body></html>"""
                     (Path(output)/'dashboard.html').write_text(html_mem, encoding='utf-8')
                     L("OK", f"Memory analysis complete! Findings: {len(findings_mem)}, Suspicious: {suspicious_count}")
+                elif not deep: pass
                 elif os_type == 'windows':   win_main(argv)
                 elif os_type in ('linux','kali'):
                     clean = []
@@ -13631,8 +13713,20 @@ Suspicious: <b class="{'crit' if suspicious_count else 'ok'}">{suspicious_count}
                     lin_main(clean)
                 elif os_type == 'macos':   mac_main([x for x in argv if x != '--skip-memory'])
             except SystemExit: pass
+            except Exception as ex:
+                if not q or job.get('cancel'): raise          # without a quick result there is nothing to report
+                L("ERR", f"Detailed analysis failed: {ex}"); q_notes.append(f"The detailed analysis stopped with an error, so this report may be incomplete: {ex}")
+        if job.get('cancel'): raise JobStopped()
 
         L("OK", "Analysis complete. Gathering results…")
+        if q:
+            rp = Path(output) / 'report_data.json'
+            try: rdata = json.loads(rp.read_text(encoding='utf-8'))
+            except Exception:
+                rdata = {}
+                if deep and not any('detailed analysis' in n for n in q_notes): q_notes.append("The detailed analysis produced no results, so this report rests on the quick check only.")
+            rp.write_text(json.dumps(combine.merge(rdata, q, q_notes), default=str), encoding='utf-8')
+            if not (Path(output) / 'scope.json').exists(): (Path(output) / 'scope.json').write_text(json.dumps(combine.scope(q)), encoding='utf-8')
 
         # Parse results from dashboard.html if exists
         results_data, summary_data = {}, {}
@@ -13679,6 +13773,7 @@ Suspicious: <b class="{'crit' if suspicious_count else 'ok'}">{suspicious_count}
                             'total_events': 0, 'external_ips': 0, 'cisco_hits': 0,
                             'hayabusa_hits': 0, 'analysis_time': 'N/A'}
 
+        if q: summary_data.update({s: len(rdata[s]) for s in ('critical', 'high', 'medium')})
         job['results'] = results_data
         job['summary'] = summary_data
 
@@ -14208,12 +14303,11 @@ details[open] summary{color:var(--text2)}
 
 <!-- Tabs -->
 <div class="tabs">
-  <div class="tab active" onclick="sw('configure',this)">⚙️ Configure</div>
+  <div class="tab active" onclick="sw('configure',this)">🔎 Start</div>
   <div class="tab" onclick="sw('monitor',this)">📡 Monitor</div>
   <div class="tab" onclick="sw('reporting',this)">📊 Reporting</div>
   <div class="tab" onclick="sw('registry',this)">🗝️ Registry</div>
   <div class="tab" onclick="sw('jobs',this)">📋 Jobs</div>
-  <div class="tab" onclick="location.href='/universal'">🌐 Universal</div>
 </div>
 
 <!-- ═══════════ TAB: CONFIGURE ═══════════════ -->
@@ -14243,7 +14337,11 @@ details[open] summary{color:var(--text2)}
     <div class="ch"><div class="ch-icon blue">🖥️</div>Target OS</div>
     <div class="cb">
       <div class="os-grid" id="osg">
-        <div class="os-pill active" onclick="selOS('windows',this)">
+        <div class="os-pill active" id="os-auto" onclick="selOS('auto',this)">
+          <span class="icon">✨</span><div class="name">Auto</div>
+          <div class="sub">Recognises the system, also ESXi · BSD</div>
+        </div>
+        <div class="os-pill" onclick="selOS('windows',this)">
           <span class="icon">🪟</span><div class="name">Windows</div>
           <div class="sub">EVTX · Registry</div>
         </div>
@@ -14330,7 +14428,7 @@ details[open] summary{color:var(--text2)}
     <div class="ch"><div class="ch-icon green">📂</div>Evidence &amp; Output</div>
     <div class="cb">
       <div class="fr full"><div>
-        <label><span id="ev-label">Evidence Folder Path</span> *</label>
+        <label><span id="ev-label">Evidence folder, .zip or .tar.gz</span> *</label>
         <input type="text" id="ev" placeholder="/path/to/evidence/" onchange="chkPath()" onblur="chkPath()">
         <div id="ev-warn" style="display:none;margin-top:8px;padding:12px 14px;border:1px solid rgba(245,158,11,0.3);border-radius:var(--radius-xs);background:rgba(245,158,11,0.06);font-size:12.5px;color:#fcd34d"></div>
         <div class="hint" id="ev-hint">EVTX files, Registry hives, memory dumps — tool auto-discovers all</div>
@@ -14536,7 +14634,7 @@ details[open] summary{color:var(--text2)}
 </div><!-- /wrap -->
 
 <script>
-let curOS='windows', curJob=null, poll=null, lastLen=0, regFindings=[];
+let curOS='auto', curJob=null, poll=null, lastLen=0, regFindings=[];
 
 // ── Tabs ──────────────────────────────────────────────────────────────
 function sw(name,el){
@@ -14563,10 +14661,10 @@ function aiChg(){
 // ── OS select ─────────────────────────────────────────────────────────
 function selOS(os,el){
   setTimeout(()=>{ if(typeof updKit==='function') updKit(); },0);
-  document.querySelectorAll('.os-pill').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('#osg .os-pill').forEach(p=>p.classList.remove('active'));
   el.classList.add('active'); curOS=os;
   const isMem = os==='memory';
-  document.getElementById('ev-label').textContent = isMem ? 'Memory Dump Path (folder or direct .raw/.dmp/.vmem file)' : 'Evidence Folder Path';
+  document.getElementById('ev-label').textContent = isMem ? 'Memory Dump Path (folder or direct .raw/.dmp/.vmem file)' : 'Evidence folder, .zip or .tar.gz';
   document.getElementById('mem-row').style.display    = 'none';
   document.getElementById('mem-os-row').style.display = isMem?'':'none';
   document.getElementById('ev-hint').textContent = isMem
@@ -14605,7 +14703,7 @@ async function fixPerm(){
 
 // ── Acquisition: device type / mode ───────────────────────────────────
 let curMode='analysis', curDev='net', _sys={};
-function kitOS(){return (curOS==='kali'||curOS==='ubuntu')?'linux':(curOS==='memory'?'windows':curOS);}
+function kitOS(){return (curOS==='kali'||curOS==='ubuntu')?'linux':((curOS==='memory'||curOS==='auto')?'windows':curOS);}
 function updKit(){
   const el=document.getElementById('kit-cmd'); if(!el) return;
   const py=(_sys.os==='windows')?'python':'python3';
@@ -14644,6 +14742,7 @@ async function setMode(m){
   acqToggle();
   const mp=[...document.querySelectorAll('#osg .os-pill')].find(p=>(p.getAttribute('onclick')||'').includes("'memory'"));
   if(mp) mp.style.display=A?'none':'';
+  const ap=document.getElementById('os-auto'); ap.style.display=A?'none':''; if(!A) selOS('auto',ap);
   if(A){
     let si={}; try{ si=await (await fetch('/api/sysinfo')).json(); }catch(e){}
     _sys=si;
@@ -14652,14 +14751,14 @@ async function setMode(m){
       const pill=[...document.querySelectorAll('#osg .os-pill')].find(p=>(p.getAttribute('onclick')||'').includes("'"+want+"'"));
       if(pill) selOS(want, pill);
       document.getElementById('acq-note').innerHTML='This machine: <strong>'+si.system+'</strong> ('+(si.admin?'admin/root ✔':'not admin/root — collection may be incomplete')+'). Acquisition only works for the OS of this machine.';
-    } else if(curOS==='memory'){
+    } else if(curOS==='memory'||curOS==='auto'){
       const pill=[...document.querySelectorAll('#osg .os-pill')].find(p=>(p.getAttribute('onclick')||'').includes("'windows'")); if(pill) selOS('windows',pill);
     }
     updKit();
   }
 }
 async function startAcq(){
-  if(curOS==='memory'){alert('Choose Windows / Linux / Kali / macOS for acquisition.');return;}
+  if(curOS==='memory'||curOS==='auto'){alert('Choose Windows / Linux / Kali / macOS for acquisition.');return;}
   const wa=document.getElementById('awith').checked;
   const _p=document.getElementById('aip').value;
   if(wa && (_p==='anthropic'||_p==='gemini') && !document.getElementById('aik').value.trim()){alert('Enter the API key for this AI provider.');return;}
@@ -14693,7 +14792,7 @@ async function startJob(){
     os_type:curOS,evidence:ev,
     ai_provider:_p, ai_key:document.getElementById('aik').value.trim(),
     memory_path: mdp,
-    memory_os: document.getElementById('mem-os').value,
+    memory_os: isMem?document.getElementById('mem-os').value:'',
     output:document.getElementById('op').value.trim(),
     case_name:document.getElementById('case').value.trim(),
     skip_setup:false,
@@ -14947,7 +15046,7 @@ def _start_analysis_job(cfg):
     JOBS[jid] = {'id': jid, 'status': 'pending', 'log': [],
                  'results': {}, 'summary': {}, 'output_dir': None,
                  'docx_path': None, 'pdf_path': None,
-                 'os_type': cfg.get('os_type','windows'),
+                 'os_type': cfg.get('os_type') or 'auto',
                  'evidence': cfg.get('evidence',''),
                  'started': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
     th = threading.Thread(target=_run_job, args=(jid, cfg), daemon=True)
