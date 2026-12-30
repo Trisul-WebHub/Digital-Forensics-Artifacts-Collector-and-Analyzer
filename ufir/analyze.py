@@ -244,7 +244,7 @@ def write_data(r, c, hashes, root, out):
     ioc = [dict(type=x["type"], indicator=x["value"], severity=SEV[x["sev"]], activity="; ".join(x["did"]), first=iso(x["first"]), last=iso(x["last"]), count=x["count"], sources="; ".join(x["srcs"][:5])) for x in r["iocs"]]
     w("iocs.csv", ["type", "indicator", "severity", "activity", "first", "last", "count", "sources"], [x.values() for x in ioc])
     w("evidence_hashes.csv", ["file", "sha256"], [(os.path.relpath(p, root), h) for p, h in sorted(hashes.items())])
-    e = r["entry"]; ent = dict(title=e["finding"]["title"], time=iso(e["finding"]["first"]), ips=sorted(e["finding"]["ips"]), confidence=e["confidence"]) if e else None
+    e = r["entry"]; ent = dict(title=e["finding"]["title"], detail=e["finding"]["detail"][:300], time=iso(e["finding"]["first"]), ips=sorted(e["finding"]["ips"]), confidence=e["confidence"]) if e else None
     js = dict(host=r["host"], os=r["os"], root=os.path.abspath(root), files=r["files"], entry=ent, verdict=r["verdict"], counts=r["counts"], notes=r["notes"], gaps=r["gaps"], iocs=ioc,
               findings=[{**{k: g[k] for k in ("rule", "cat", "title", "detail", "count", "mitre", "srcs")}, "severity": SEV[g["sev"]], "first": iso(g["first"]), "last": iso(g["last"]), "ips": sorted(g["ips"])} for g in r["groups"]])
     with open(os.path.join(out, "results.json"), "w", encoding="utf-8") as f: json.dump(js, f, indent=1, ensure_ascii=False)

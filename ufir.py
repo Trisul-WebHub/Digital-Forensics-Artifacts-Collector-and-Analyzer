@@ -40,6 +40,28 @@ def collect_ssh(a):
 
 def collect(a): return collect_ssh(a) if a.ssh else collect_local(a)
 
+def full(a, ev, out):
+    """The same job as the web page: quick check first, then the detailed analysis, one report."""
+    ev, out = os.path.abspath(ev), os.path.abspath(out); os.makedirs(out, exist_ok=True); iocs = os.path.abspath(a.iocs) if a.iocs else None
+    os.chdir(HERE)                               # downloaded tools are kept in one place
+    import time
+    import forensics_master_FINAL as M
+    class Log(list):
+        def append(self, l): super().append(l); print(l, file=sys.__stdout__, flush=True)
+    job = M.JOBS["cli"] = {"id": "cli", "status": "pending", "log": Log(), "results": {}, "summary": {}, "output_dir": out, "os_type": "auto", "evidence": ev, "started": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "ai": None}
+    extra = ([f"--tz={a.tz}"] if a.tz else []) + ([f"--iocs={iocs}"] if iocs else [])
+    try:
+        M._run_job("cli", dict(os_type="auto", evidence=ev, report_dir=out, case_name=a.case, analyst=a.analyst, ai_provider="none", skip_memory=a.skip_memory, quick_args=extra))
+        while job["status"] == "done" and job["analyses"].get("full", {}).get("state") not in ("done", "error"): time.sleep(.3)
+    except KeyboardInterrupt:
+        M._kill_children(job); die("stopped" + (f"; the quick report is in {out}" if job.get("analyses") else ""))
+    r = (job.get("analyses") or {}).get("full", {})
+    if r.get("state") != "done": die("the detailed analysis failed: " + (r.get("error") or str(job["log"][-1]).strip()[-300:]))
+    k = r["kpis"]; print(f"\nOverall risk: {k['risk']}   Critical {k['critical']}, High {k['high']}")
+    for f in ("html", "docx", "pdf"):
+        if r.get(f): print("Report: " + str(r[f]))
+    print("Data:   " + os.path.join(out, "supporting_data")); return out
+
 def analyze(a, ev=None):
     from ufir import analyze as A, report as R
     ev = ev or a.evidence
@@ -50,6 +72,7 @@ def analyze(a, ev=None):
     out = a.report_dir or os.path.join(os.path.dirname(os.path.abspath(ev)), f"{base}_report_{datetime.now():%Y%m%d_%H%M%S}")
     if os.path.isdir(ev) and os.path.realpath(out).startswith(os.path.realpath(ev) + os.sep): die("the report folder must be outside the evidence folder")
     if os.path.exists(out) and os.listdir(out): die(f"{out} is not empty")
+    if not (a.quick or a.data_only): return full(a, ev, out)
     r = A.analyse(ev, out, tz, a.memory, a.iocs); made = [] if a.data_only else R.write(r, out, a.case, a.analyst)
     n = r["counts"]; print(f"\nResult: {r['verdict']}\nCritical {n['Critical']}, High {n['High']}, Medium {n['Medium']}, Low {n['Low']}")
     if r["entry"]: print(f"Likely entry ({r['entry']['confidence'].lower()}): {r['entry']['finding']['title']} {', '.join(sorted(r['entry']['finding']['ips']))}")
@@ -135,6 +158,9 @@ def menu():
     def report_args(base):
         name = ask("Case name", "case"); d = os.path.join(base, re.sub(r"[^\w.-]+", "_", name) + datetime.now().strftime("_%Y%m%d_%H%M%S"))
         return d, ["--case=" + name, "--analyst=" + ask("Analyst name (optional)"), "--report-dir", os.path.join(d, "report")]
+    def depth(ram):
+        if pick("How deep should the analysis go?", [("full", "Full: quick check first, then the detailed analysis (same as the web page)"), ("quick", "Quick check only (fast, works offline)")]) == "quick": return ["--quick"]
+        return ["--skip-memory"] if ram and not yes("Include the memory image, if there is one? (adds several minutes)") else []
     cases = os.path.join(HERE, "cases"); os.makedirs(cases, exist_ok=True)
 
     print("\nUNIVERSAL FORENSICS")
@@ -142,8 +168,8 @@ def menu():
     if o == "doctor": return main(["doctor"])
     if o == "verify": return main(["verify", existing("Evidence folder")])
     if o == "analyze":
-        ev = existing("Path of the evidence folder, .zip or .tar.gz"); mem = yes("Analyse a memory image too? (several minutes)")
-        d, tail = report_args(cases); return main(["analyze", ev] + (["--memory"] if mem else []) + tail)
+        ev = existing("Path of the evidence folder, .zip or .tar.gz"); v = depth(True)
+        d, tail = report_args(cases); return main(["analyze", ev] + v + tail)
 
     here = this_os()
     while True:
@@ -168,7 +194,7 @@ def menu():
     d, tail = report_args(base); v = ["run", "-o", os.path.join(d, "evidence"), "-d", ask("Days of logs", "30")]
     if where == "ssh": v += ["--ssh", t, "--remote-dir", rd] + (["--sudo"] if sudo else [])
     elif os.path.exists(os.path.join(COL, "tools", {"windows": "winpmem.exe", "linux": "avml"}.get(o, "-"))) and yes("Capture RAM too?"): v.append("--ram")
-    main(v + tail)
+    main(v + depth(False) + tail)
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ufir.py", description=__doc__); s = p.add_subparsers(dest="cmd", required=True)
@@ -179,7 +205,8 @@ def main(argv=None):
         q.add_argument("--port", type=int); q.add_argument("--key", help="SSH private key"); q.add_argument("--remote-dir", default="/tmp", help="working folder on the remote host; on ESXi use a datastore, e.g. /vmfs/volumes/datastore1")
     def an(q):
         q.add_argument("--report-dir", help="new folder for the report"); q.add_argument("--tz", help="time zone of the host, e.g. +05:30 (default: read from the evidence)")
-        q.add_argument("--memory", action="store_true", help="analyse memory images with Volatility 3 (slow)"); q.add_argument("--iocs", help="text file of known-bad IPs, domains, file names or SHA-256, one per line")
+        q.add_argument("--quick", action="store_true", help="quick check only: under a minute for most evidence, works offline"); q.add_argument("--skip-memory", action="store_true", help="full analysis without the memory image")
+        q.add_argument("--memory", action="store_true", help="with --quick: also analyse Windows memory images (the full analysis always does)"); q.add_argument("--iocs", help="text file of known-bad IPs, domains, file names or SHA-256, one per line")
         q.add_argument("--data-only", action="store_true", help=argparse.SUPPRESS)        # used by the GUI, which writes the report itself
         q.add_argument("--case", default="", help="case name for the report"); q.add_argument("--analyst", default="", help="your name for the report")
     q = s.add_parser("run", help="collect, analyse and report in one step"); co(q); an(q); q.set_defaults(f=lambda a: analyze(a, collect(a)))

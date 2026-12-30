@@ -1466,6 +1466,13 @@ def run_hayabusa(evtx_dir, output_dir, hayabusa_bin, results):
 
 HAYA_LEVEL = {"CRIT": "CRITICAL", "EMER": "CRITICAL", "EMERGENCY": "CRITICAL", "MED": "MEDIUM"}      # newer Hayabusa versions abbreviate
 
+def haya_utc(s):
+    """Hayabusa writes this computer's time zone ("... +05:30"); every other Windows source is UTC."""
+    m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\.\d+)? ([+-])(\d\d):(\d\d)$", s or "")
+    if not m: return s
+    d = timedelta(hours=int(m[3]), minutes=int(m[4]))
+    return (datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S") + (-d if m[2] == "+" else d)).strftime("%Y-%m-%d %H:%M:%S")
+
 def _parse_hayabusa_csv(csv_path, results):
     count = 0
     try:
@@ -1475,7 +1482,7 @@ def _parse_hayabusa_csv(csv_path, results):
                 level = (row.get('Level') or row.get('level') or '').strip().upper(); level = HAYA_LEVEL.get(level, level)
                 title = (row.get('RuleTitle') or row.get('rule_title') or
                          row.get('Title') or row.get('title') or '').strip()
-                ts    = (row.get('Timestamp') or row.get('timestamp') or '').strip()
+                ts    = haya_utc((row.get('Timestamp') or row.get('timestamp') or '').strip())
                 comp  = (row.get('Computer') or row.get('computer') or '').strip()
                 detail= (row.get('Details') or row.get('details') or '').strip()
                 rule  = (row.get('RuleFile') or row.get('rule_file') or '').strip()
@@ -2008,9 +2015,13 @@ def win__vol_pstree(out, results, dump):
                                 f"Suspicious parent-child: {parent} → {bc}",
                                 {"parent":line.strip(),"child":lines[j].strip()}, dump)
 
+MALFIND_USUAL = re.compile(r"msmpeng|powershell|pwsh|smartscreen|search(?:app|ui)|mssense|firefox|chrome|msedge|^mmc|microsoft\.acti", re.I)
+
 def _vol_psxview(out, results, dump):
     for line in out.splitlines()[2:]:
-        if "False" in line:
+        c = line.split("\t")          # offset, name, PID, pslist, psscan, thrdscan, csrss, exit time
+        # hidden = found by scanning but missing from the process list, and still running; the other columns are often False for normal processes
+        if len(c) >= 5 and c[3] == "False" and c[4] == "True" and not (len(c) > 7 and c[7].strip(" -N/A")):
             win_add(results,"HIGH","MEMORY_HIDDEN",
                 f"Hidden process (psxview): {line.strip()[:100]}",
                 {"line":line.strip()}, dump)
@@ -2040,12 +2051,17 @@ def _vol_netscan(out, results, dump):
                     except: pass
 
 def win__vol_malfind(out, results, dump):
-    if any(x in out for x in ['MZ','EXECUTE','PAGE_EXECUTE_READWRITE']):
-        win_add(results,"CRITICAL","MEMORY_INJECT",
-            "🚨 Code injection / PE in memory (malfind)",
-            {"output":out[:2000]}, dump)
-        results["c2_indicators"].append({"type":"CODE_INJECTION","dump":str(dump)})
-        results["volatility"].append({"type":"malfind","dump":str(dump)})
+    regions = defaultdict(list)
+    for line in out.splitlines():
+        c = line.split("\t")
+        if len(c) > 9 and c[0].isdigit(): regions[(c[0], c[1])].append(c[9])
+    for (pid, name), notes in regions.items():
+        mz = any("MZ" in n for n in notes)
+        if not mz and MALFIND_USUAL.search(name): continue          # these generate code at run time
+        win_add(results, "HIGH" if mz else "MEDIUM", "MEMORY_INJECT",
+            f"{'Program file' if mz else 'Executable code'} in writable memory, needs a manual check (malfind): {name}",
+            {"pid": pid, "process": name, "regions": len(notes)}, dump)
+        results["volatility"].append({"type":"malfind","dump":str(dump),"process":name})
 
 def _vol_cmdline(out, results, dump):
     for pat, pname in MALWARE_PATTERNS:
@@ -2057,17 +2073,19 @@ def _vol_cmdline(out, results, dump):
                 break
 
 def _vol_dlllist(out, results, dump):
-    susp_dlls = ['meterpreter','inject','hook','keylog','spy','rat']
+    susp_dlls = [re.compile(r"(?:^|[^a-z])(?:meterpreter|metsrv|mimilib|inject(?:or|ed)?|keylog\w*|spy|rat)(?:[^a-z]|$)", re.I)]
     for line in out.splitlines():
+        c = line.split("\t")          # PID, process, base, size, name, path
         for s in susp_dlls:
-            if s in line.lower():
+            if len(c) > 5 and s.search(c[4]):
                 win_add(results,"HIGH","MEMORY_DLL",
                     f"Suspicious DLL: {line.strip()[:100]}",
                     {"line":line.strip()}, dump)
 
 def _vol_registry(out, results, dump):
     for line in out.splitlines():
-        if line.strip() and not line.startswith('Offset') and not line.startswith('Volatility'):
+        c = line.split("\t")          # last write, hive, type, key, name, data
+        if len(c) > 5 and c[2].startswith("REG_") and cor_reg_suspicious(c[5]):
             win_add(results,"HIGH","MEMORY_REG",
                 f"Registry persistence in memory: {line.strip()[:150]}",
                 {"line":line.strip()}, dump)
@@ -2075,8 +2093,8 @@ def _vol_registry(out, results, dump):
 def _vol_handles(out, results, dump):
     """Check for suspicious handles — mutexes, files in temp"""
     for line in out.splitlines()[2:]:
-        if any(s in line.lower() for s in ['\\temp\\','\\tmp\\','appdata\\local\\temp']):
-            win_add(results,"HIGH","MEMORY_HANDLE_TEMP",
+        if re.search(r"\\(?:temp|tmp)\\[^\t]*\.(?:exe|dll|ps1|bat|cmd|vbs|js|scr|hta)\s*$", line, re.I):
+            win_add(results,"MEDIUM","MEMORY_HANDLE_TEMP",
                 f"Handle to suspicious temp path: {line.strip()[:150]}",
                 {"line":line.strip()}, dump)
 
@@ -2085,6 +2103,7 @@ def _vol_svcscan(out, results, dump):
     susp_svc_paths = ['\\temp\\','appdata\\temp','\\tmp\\',
                       'users\\public','programdata\\']
     for line in out.splitlines():
+        if re.search(r"\\programdata\\microsoft\\windows defender\\|\t(?:win)?pmem\w*\t", line, re.I): continue      # Defender itself; RAM capture driver
         for sp in susp_svc_paths:
             if sp.lower() in line.lower():
                 win_add(results,"CRITICAL","MEMORY_SVC",
@@ -6256,7 +6275,7 @@ cor_ACQ_TOOLS = re.compile(r"(winpmem|dumpit|magnetramcapture|ramcapture|belkaso
 cor_MALFIND_FP = {"explorer.exe", "msedge.exe", "msedgewebview2.exe", "chrome.exe", "firefox.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "svchost.exe",
                   "winlogon.exe", "spoolsv.exe", "onedrive.exe", "mmc.exe", "runtimebroker.exe", "textinputhost.exe", "searchhost.exe", "teams.exe",
                   "code.exe", "dwm.exe", "sihost.exe", "taskhostw.exe", "searchindexer.exe", "csrss.exe", "services.exe", "lsass.exe", "smss.exe"}
-cor_BENIGN_DIR = re.compile(r"^(?:\\\?\?\\)?(?:[A-Za-z]:)?\\?(?:windows|program files(?: \(x86\))?|programdata\\microsoft\\windows defender)\\", re.I)
+cor_BENIGN_DIR = re.compile(r"^(?:\\\?\?\\)?(?:[A-Za-z]:)?\\?(?:windows(?!\\(?:temp|tasks|debug)\\)|program files(?: \(x86\))?|programdata\\microsoft\\windows defender)\\", re.I)
 cor_BENIGN_APPDATA = re.compile(r"\\appdata\\local\\microsoft\\(?:onedrive|teams|edge|windowsapps|office)\\", re.I)
 cor_HIVE_NAMES = {"system", "software", "sam", "security", "default", "ntuser.dat", "usrclass.dat", "amcache.hve"}
 
@@ -6961,7 +6980,7 @@ def cor_store_why(prof, he):
     if prof["os"] == "windows":
         why = cor_reg_suspicious(d)
         if he["kind"] == "service" and not why:
-            if cor_SUSP_PATH.search(d) or cor_BAD_NAME.search(d): why = "service runs from suspicious location"
+            if (cor_SUSP_PATH.search(d) and not cor_BENIGN_DIR.search(d.strip('"'))) or cor_BAD_NAME.search(d): why = "service runs from suspicious location"
         if he["kind"] == "ifeo" and d: why = why or "IFEO debugger hijack"
         if he["kind"] == "autorun" and he["name"].lower() in ("shell", "userinit") and d.lower().strip() not in (
                 "explorer.exe", "c:\\windows\\system32\\userinit.exe,", "userinit.exe,", "c:\\windows\\system32\\userinit.exe"):
@@ -6994,6 +7013,7 @@ def cor_correlate(vol_dir=None, evtx_dir=None, registry_dir=None, base=None, log
     else:
         store = cor_read_persistence(os_type, base, log)
     for he in store:
+        if re.fullmatch(r"(?:win)?pmem\w*", he.get("name") or "", re.I) or re.search(r"\\temp\\(?:\d+\\)?pme\w+\.tmp", he.get("data") or "", re.I): continue      # RAM capture driver, not the attacker
         why = cor_store_why(prof, he)
         he["why"] = why
         if not why: continue
@@ -7165,6 +7185,7 @@ def cor_entry_for(inds, key, t0, scan, mem, prof):
     if not logon and scan["logons"]:
         uname = str(fp["user"]).lower() if fp and fp.get("user") and not str(fp["user"]).isdigit() else ""
         cand = [(l["ts"], l) for l in scan["logons"].values() if l["type"] in prof["remote_types"] and l["ip"] not in ("", "-", "::1", "127.0.0.1")
+                and not l["user"].endswith("$")          # a computer account logs on all the time, often from the host's own address
                 and t0 - timedelta(hours=6) <= l["ts"] <= t0 and (not uname or l["user"].lower() == uname)]
         if cand:
             cand.sort(key=lambda x: x[0])
@@ -7191,6 +7212,7 @@ def cor_entry_for(inds, key, t0, scan, mem, prof):
                 if src.startswith(("Registry", "Memory (registry)", "Hive", "Persistence", "Memory (shell")): ep["evidence"].append((ts, "Persistence - " + src, det))
     ep["evidence"].sort(key=lambda x: (x[0] is None, x[0] or datetime.max))
     pts = (1 if via in ("event log", "system log") else 0) + (1 if logon else 0) + (1 if vector and why else 0) + (1 if a["in_memory"] and a["in_events"] else 0)
+    if logon and any("time proximity" in r for r in ep["reasons"]): pts = min(pts, 2)          # nearness in time is not proof
     if pts >= 3: ep["status"], ep["confidence"] = "DETERMINED", "High"
     elif pts == 2: ep["status"], ep["confidence"] = "PROBABLE", "Medium"
     else: ep["status"], ep["confidence"] = "PARTIAL", "Low"
@@ -7556,7 +7578,7 @@ def uni_memory_analysis(os_type, dumps, vol_dir, log, live=None):
 # REPORT MODEL v2 — grouped / de-duplicated / narrative report (same for every OS)
 # ═══════════════════════════════════════════════════════════════════════════
 rpt_NOISE = [  # (bucket name, regex on "source desc data") -> informational, collapsed into one line
-    ("Traces of this tool collecting the evidence", re.compile(r"Universal forensics collector for Windows|Svc: (?:win)?pmem\w* ¦ Path: \S*\\Temp\\pme\w+\.tmp", re.I)),
+    ("Traces of this tool collecting the evidence", re.compile(r"Universal forensics collector for Windows|Svc: (?:win)?pmem\w* ¦ Path: \S*\\Temp\\(?:\d+\\)?pme\w+\.tmp", re.I)),
     ("AppX/MSIX package installs", re.compile(r"MSIX|AppX Package|AppxMetadata", re.I)),
     ("Driver / system service registrations flagged by generic rules", re.compile(r"Suspicious Service (?:Path|Name)[\s\S]*(?:DriverStore|%SystemRoot%|\\System32\\|\\SysWOW64\\|\\Windows\\System32)", re.I)),
     ("Microsoft Defender service paths", re.compile(r"Service with suspicious path[\s\S]*Windows Def", re.I)),
@@ -7690,7 +7712,7 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
     bad_ioc = [r for r in (ioc_rows or []) if r["sev"] in ("CRITICAL", "HIGH")]
     B.append(("title", "Forensic Investigation Report" + (f" - {case}" if case else "")))
     _host = ", ".join((scope or {}).get("hosts", [])[:2]) or "not identified"
-    B.append(("p", (f"Case: {case}   |   " if case else "") + f"Host: {_host}   |   Platform: {os_type.upper()}   |   Evidence: {evidence}   |   Generated: {datetime.now():%Y-%m-%d %H:%M:%S}"))
+    B.append(("p", (f"Case: {case}   |   " if case else "") + f"Host: {_host}   |   Platform: {os_type.upper()}   |   Evidence: {evidence}   |   " + (f"Analyst: {data['analyst']}   |   " if data.get("analyst") else "") + f"Generated: {datetime.now():%Y-%m-%d %H:%M:%S}"))
 
     # 1 ---------------------------------------------------------------- executive summary
     H1("Executive Summary")
@@ -7811,7 +7833,7 @@ def rpt_blocks(os_type, evidence, data, summary, cor_secs, review, cor, mem_sect
 
     # 8 ---------------------------------------------------------------- recommendations
     acts, seen = [], set()
-    for r in bad_ioc[:5]: acts.append(f"{r['value']}: verify, then block it if it is not legitimate, and search all logs for other hosts involved ({next(iter(r['what']))}).")
+    for r in bad_ioc[:5]: acts.append(f"{r['value']}: this is an internal address. Examine that machine too: it may be compromised, or be a proxy or load balancer in front of the real source ({next(iter(r['what']))})." if "internal" in r["kind"] else f"{r['value']}: verify, then block it if it is not legitimate, and search all logs for other hosts involved ({next(iter(r['what']))}).")
     for g in groups:
         if g["explain"] and g["explain"][0] not in seen:
             seen.add(g["explain"][0]); acts.append(f"{g['explain'][0]}: {g['explain'][2]}")
@@ -8485,7 +8507,20 @@ def rw_load(job):
             try: review = (base_ / "analyst_review.txt").read_text(encoding="utf-8"); break
             except Exception: review = None
     if review and not uni_review_ok(review): review = None
-    return data, mem_secs, load("correlation.json"), load("scope.json"), review
+    return data, mem_secs, uni_best_entry(load("correlation.json"), data), load("scope.json"), review
+
+
+def uni_best_entry(cor, data):
+    """A strong entry finding (exploit or logon followed at once by attacker activity) beats one guessed from a process chain."""
+    e = ((data or {}).get("quick") or {}).get("entry")
+    if not cor or not e or e["confidence"] != "Strong": return cor
+    old = cor.get("entry") or {}; t = e["time"].replace(" UTC", ""); a, b = rw_parse(t), rw_parse(str(old.get("time") or ""))
+    if old.get("status") == "DETERMINED" and a and b and b < a: return cor          # proven and earlier
+    after = bool(a and b and timedelta(0) <= b - a <= timedelta(minutes=10))
+    return dict(cor, entries={}, entry={"status": "PROBABLE", "confidence": "Strong evidence, link based on timing", "vector": e["title"] + (f" from {', '.join(e['ips'])}" if e["ips"] else ""), "time": t,
+        "account": "", "source_ip": ", ".join(e["ips"]), "anchor": e["title"], "chain": old.get("chain") or [] if after else [],
+        "evidence": [[t, "Quick check", e.get("detail") or e["title"]]] + ([list(x) for x in old.get("evidence") or [] if x[0] and rw_parse(str(x[0])) and rw_parse(str(x[0])) >= a and x[1] != "Entry vector"] if after else []),
+        "reasons": ["Suspicious activity followed within minutes of this event. An analyst must confirm the link."] + ([f"Next: {old.get('anchor')} at {str(old.get('time'))[:19]}."] if after else []), "via": "logs"})
 
 
 def rw_run(job, aid, t_from, t_to, use_ai):
@@ -8602,6 +8637,16 @@ def ioc_flag(data, cor, limit=60, extra=None):
             ts = rpt__ts(f)
             for ip in set(cor_IP_RX.findall(txt)): add(ip, "ip", f.get("desc", ""), sev.upper(), ts, str(f.get("source", "")))
             for h in {h.lower() for h in _IOC_HASH.findall(txt)}: add(h, "hash", f.get("desc", ""), sev.upper(), ts, str(f.get("source", "")))
+    for x in (data.get("quick") or {}).get("ips") or []:          # includes internal addresses: they show which other machine to examine
+        try: inside = epr_is_private_ip(x["ip"])
+        except Exception: inside = False
+        r = out.setdefault(x["ip"], {"value": x["ip"], "kind": "ip (internal)" if inside else "ip", "what": Counter(), "sev": x["sev"], "first": None, "last": None, "count": 0, "src": []})
+        if rank[x["sev"]] > rank[r["sev"]]: r["sev"] = x["sev"]
+        for w in x["did"]:
+            if w not in r["what"]: r["what"][w] += 1
+        r["count"] = max(r["count"], x["count"])
+        if x["first"]: r["first"] = min(r["first"] or x["first"], x["first"]); r["last"] = max(r["last"] or x["last"], x["last"])
+        if "Quick check" not in r["src"]: r["src"].append("Quick check")
     for x in extra or []:                       # memory strings only support an address that is already flagged
         if x.get("value") in out: add(x["value"], x["kind"], "Also present in memory", "MEDIUM", src="memory", n=x.get("count", 1))
     return sorted(out.values(), key=lambda r: (-rank[r["sev"]], -r["count"]))[:limit]
@@ -13417,6 +13462,19 @@ def _gen_report(jid):
         job['log'].append(traceback.format_exc()[-400:])
 
 
+def _quick_report(job, q, notes, output, L):
+    """Write the report from the quick check so it can be read while the detailed analysis runs. The full report later replaces it."""
+    from ufir import combine
+    out = Path(output); files = (out / 'report_data.json', out / 'scope.json')
+    files[0].write_text(json.dumps(combine.merge({}, q, [*notes, "Quick check only: the detailed analysis was still running when this report was written."]), default=str), encoding='utf-8')
+    files[1].write_text(json.dumps(combine.scope(q)), encoding='utf-8')
+    try: rw_run(job, 'quick', None, None, False)
+    finally:
+        for f in files: f.unlink(missing_ok=True)          # the detailed engine writes its own
+    a = job['analyses']['quick']; a['label'] = 'Quick report (detailed analysis still running)'
+    if a['state'] == 'done': L("OK", f"QUICK REPORT READY: {q['verdict']}. Open it in the Reporting tab: {a['html']}")
+
+
 def _run_job(job_id, cfg):
     job = JOBS[job_id]
     log = job['log']
@@ -13439,7 +13497,9 @@ def _run_job(job_id, cfg):
                               f"or run:  {uni_fix_command(evidence)}")
         except Exception: pass
         case = _safe_case(cfg.get('case_name'))
-        if case:
+        if cfg.get('report_dir'):                      # command line: exactly this folder
+            output = str(cfg['report_dir']); job['case'] = case
+        elif case:
             _base = Path(cfg['output']).expanduser() if cfg.get('output') else OUTPUT_BASE
             output = str(_unique_dir(_base / case))
             job['case'] = case
@@ -13457,7 +13517,7 @@ def _run_job(job_id, cfg):
         if os_type != 'memory':
             L("HEAD", "Step 1 of 2: quick check")
             try:
-                q = combine.quick(evidence, Path(output) / 'supporting_data' / 'quick_check', lambda m: L("INFO", m), lambda p: job.setdefault('procs', []).append(p))
+                q = combine.quick(evidence, Path(output) / 'supporting_data' / 'quick_check', lambda m: L("INFO", m), lambda p: job.setdefault('procs', []).append(p), cfg.get('quick_args') or ())
             except Exception as ex:
                 if job.get('cancel'): raise JobStopped()
                 if os_type == 'auto' or Path(evidence).is_file(): raise RuntimeError(f"The evidence could not be read: {ex}")
@@ -13480,6 +13540,9 @@ def _run_job(job_id, cfg):
         if os_type == 'memory':
             cfg = dict(cfg, memory_path=evidence, memory_os=cfg.get('memory_os') or ('linux' if evidence.lower().endswith('.lime') else 'windows'))
         job['os_type'] = os_type
+        if q and deep:
+            try: _quick_report(job, q, q_notes, output, L)
+            except Exception as ex: L("WARN", f"The quick report could not be written: {ex}")
 
         L("HEAD", f"Step 2 of 2: detailed {os_type.upper()} analysis" if deep else f"{combine.NAMES.get(os_type, os_type)}: covered by the quick check, there is no detailed step for this system")
         L("INFO",  f"Evidence : {evidence}")
@@ -13725,6 +13788,7 @@ Suspicious: <b class="{'crit' if suspicious_count else 'ok'}">{suspicious_count}
             except Exception:
                 rdata = {}
                 if deep and not any('detailed analysis' in n for n in q_notes): q_notes.append("The detailed analysis produced no results, so this report rests on the quick check only.")
+            if cfg.get('analyst'): rdata['analyst'] = str(cfg['analyst'])[:80]
             rp.write_text(json.dumps(combine.merge(rdata, q, q_notes), default=str), encoding='utf-8')
             if not (Path(output) / 'scope.json').exists(): (Path(output) / 'scope.json').write_text(json.dumps(combine.scope(q)), encoding='utf-8')
 
@@ -13782,6 +13846,7 @@ Suspicious: <b class="{'crit' if suspicious_count else 'ok'}">{suspicious_count}
             if job.get('mem') and job['mem'].get('vol_out'):
                 job['mem']['vol_out'] = str(Path(output) / 'supporting_data' / Path(job['mem']['vol_out']).name)
         except Exception: pass
+        job['analyses'] = {}; job.pop('rep_meta', None)          # the full report replaces the quick one
         job['status'] = 'done'
         job['finished'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         threading.Thread(target=rw_run, args=(job, 'full', None, None, True), daemon=True).start()
@@ -14882,11 +14947,11 @@ function repCard(j){
   return '<div class="rjob"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
     +'<div style="font-size:14px;font-weight:700;flex:1;min-width:240px">'+(j.case?('📁 '+escH(j.case)+' · '):'')+j.os_type.toUpperCase()+(j.host?(' · 🖥 '+escH(j.host)):'')+'</div>'+engine+'</div>'
     +'<div style="font-size:11.5px;color:var(--text3);margin-top:3px">'+escH(j.evidence)+' · finished '+escH(j.finished||j.started)+(j.output_dir?(' · 💾 '+escH(j.output_dir)):'')+'</div>'
-    +'<div style="font-size:12px;margin-top:8px">'+rng+'</div>'+picker+'<div style="margin-top:6px">'+chips+'</div></div>';
+    +(j.status==='done'?('<div style="font-size:12px;margin-top:8px">'+rng+'</div>'+picker):'<div class="al al-i" style="margin-top:8px">'+(j.status==='running'?'Quick report. The detailed analysis is still running and will replace it.':'Quick report only: the detailed analysis did not finish.')+'</div>')+'<div style="margin-top:6px">'+chips+'</div></div>';
 }
 async function loadReporting(force){
   let d; try{ d=await (await fetch('/api/reporting')).json(); }catch(e){ return; }
-  const sig=JSON.stringify((d.jobs||[]).map(j=>[j.id,(j.analyses||[]).map(a=>[a.id,a.state])]));
+  const sig=JSON.stringify((d.jobs||[]).map(j=>[j.id,j.status,(j.analyses||[]).map(a=>[a.id,a.state])]));
   if(!force && sig===repSig) return; repSig=sig;
   const el=document.getElementById('replist');
   if(!d.jobs||!d.jobs.length){el.innerHTML='<div class="al al-i">No completed tasks yet. A task appears here as soon as its analysis finishes.</div>';return;}
@@ -15215,7 +15280,10 @@ def api_acquire():
 def api_reporting():
     rows = []
     for j in sorted(JOBS.values(), key=lambda x: x.get('started', ''), reverse=True):
-        if j['status'] != 'done' or j.get('kind') in ('acquisition', 'kit'): continue
+        if j.get('kind') in ('acquisition', 'kit'): continue
+        quick = j['status'] != 'done'
+        if quick and (j.get('analyses') or {}).get('quick', {}).get('state') != 'done': continue
+        if quick: j['rep_meta'] = {'range': {'min': '', 'max': '', 'n': 0}, 'presets': [], 'host': ''}
         if 'rep_meta' not in j:
             try:
                 data, _m, cor, scope, _r = rw_load(j)
@@ -15228,7 +15296,7 @@ def api_reporting():
         an = []
         for a in sorted((j.get('analyses') or {}).values(), key=lambda x: x.get('created', ''), reverse=True):
             an.append({k: a.get(k, '') for k in ('id', 'state', 'error', 'label', 'from', 'to', 'ai', 'kpis', 'created')})
-        rows.append({'id': j['id'], 'case': j.get('case', ''), 'os_type': j['os_type'], 'evidence': j['evidence'], 'started': j['started'],
+        rows.append({'id': j['id'], 'status': j['status'], 'case': j.get('case', ''), 'os_type': j['os_type'], 'evidence': j['evidence'], 'started': j['started'],
                      'finished': j.get('finished', ''), 'host': m.get('host', ''), 'range': m['range'], 'presets': m['presets'],
                      'ai_available': (j.get('ai') or {}).get('ai_provider', 'none') not in (None, '', 'none'),
                      'output_dir': str(j.get('output_dir') or ''), 'analyses': an})

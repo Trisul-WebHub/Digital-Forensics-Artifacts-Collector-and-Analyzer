@@ -1,4 +1,4 @@
-import os, shutil, sys, tempfile, time, unittest, zipfile
+import os, shutil, sys, tempfile, time, unittest, unittest.mock, zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import forensics_master_FINAL as M
 from ufir import combine
@@ -45,6 +45,19 @@ class Web(unittest.TestCase):
         def boom(_): raise ValueError("broken")
         self.swap("lin_main", boom); job, a = self.go(os.path.join(self.d, "ev")); h = open(a["html"]).read()
         self.assertIn("Reverse shell", h); self.assertIn("may be incomplete", h)
+    def test_quick_report_is_readable_during_the_detailed_step(self):
+        self.put("files/var/log/auth.log", AUTH); seen = []
+        def lin(argv):
+            j = self.c.get("/api/reporting").get_json()["jobs"]; j = [x for x in j if x["output_dir"] == argv[3]][0]; a = j["analyses"][0]
+            seen.append((j["status"], a["id"], b"Reverse shell" in self.c.get(f"/api/analysis/{j['id']}/{a['id']}/html").data, os.path.exists(argv[3] + "/report_data.json")))
+        self.swap("lin_main", lin); job, a = self.go(os.path.join(self.d, "ev"))
+        self.assertEqual(seen, [("running", "quick", True, False)]); self.assertEqual(list(job["analyses"]), ["full"]); self.assertNotIn("still running", open(a["html"]).read())
+    def test_command_line_writes_the_same_report(self):
+        import contextlib, io, ufir as _; import importlib.util as u
+        s = u.spec_from_file_location("cli", os.path.join(os.path.dirname(M.__file__), "ufir.py")); cli = u.module_from_spec(s); s.loader.exec_module(cli)
+        self.put("meta.json", '{"os":"esxi","host":"esx1"}'); self.put("files/var/log/auth.log", AUTH); out = os.path.join(self.d, "r"); old = os.getcwd(); self.addCleanup(os.chdir, old); o = io.StringIO()
+        with contextlib.redirect_stdout(o), unittest.mock.patch.object(sys, "__stdout__", o): cli.main(["analyze", os.path.join(self.d, "ev"), "--report-dir", out, "--case", "X", "--analyst", "Asha"])
+        h = open(os.path.join(out, "X_report.html")).read(); self.assertIn("Asha", h); self.assertIn("Reverse shell", h); self.assertIn("Overall risk: CRITICAL", o.getvalue())
     def test_missing_path(self): self.assertEqual(self.go("/no/such/path")[0]["status"], "error")
 
 class Merge(unittest.TestCase):

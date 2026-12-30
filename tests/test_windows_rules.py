@@ -34,4 +34,24 @@ class Windows(unittest.TestCase):
         f = os.path.join(tempfile.mkdtemp(), "h.csv")
         with open(f, "w", newline="") as h: csv.writer(h).writerows([["Timestamp", "RuleTitle", "Level"], *[["2026-01-04", "Rule " + l, l] for l in ("crit", "high", "med", "low", "info", "critical")]])
         r = M.win_new_results(); M._parse_hayabusa_csv(f, r); self.assertEqual([len(r[k]) for k in ("critical", "high", "medium")], [2, 1, 1])
+    def mem(self, f, *rows):
+        r = M.win_new_results(); f("Volatility\n\nheader\n" + "\n".join("\t".join(x) for x in rows), r, "d"); return [len(r[k]) for k in ("critical", "high", "medium")]
+    def test_memory_rules(self):
+        T, F = "True", "False"; mf = lambda n, note: ["5", n, "0", "0", "V", "PAGE_EXECUTE_READWRITE", "1", "1", "D", note, ""]
+        self.assertEqual(self.mem(M._vol_psxview, ["0", "a", "1", F, T, T, T, ""], ["0", "a", "1", T, T, T, F, ""], ["0", "a", "1", F, T, F, F, "2026-12-24 11:01:49+00:00"]), [0, 1, 0])
+        self.assertEqual(self.mem(M.win__vol_malfind, mf("evil.exe", "MZ header"), mf("MsMpEng.exe", "N/A"), mf("MSBuild.exe", "N/A")), [0, 1, 1])
+        run = r"\Microsoft\Windows\CurrentVersion\Run"
+        self.assertEqual(self.mem(M._vol_registry, ["-", "0", "Key", run, "-", "-", "-"], ["t", "0", "REG_SZ", run, "x", r"C:\Users\a\AppData\Roaming\x.exe", F], ["t", "0", "REG_SZ", run, "x", r"C:\Windows\System32\x.exe", F]), [0, 1, 0])
+        self.assertEqual(self.mem(M._vol_svcscan, ["0", "WinDefend", r"C:\ProgramData\Microsoft\Windows Defender\a.exe"], ["0", "bad", r"C:\Windows\Temp\a.exe"]), [1, 0, 0])
+    def test_services_in_temp_are_suspicious_but_defender_is_not(self):
+        w = lambda d: M.cor_store_why(M.cor_profile("windows"), dict(data=d, kind="service", name="s"))
+        self.assertTrue(w(r"C:\Windows\Temp\a.exe")); self.assertFalse(w(r'"C:\ProgramData\Microsoft\Windows Defender\Platform\4\MsMpEng.exe"'))
+    def test_hayabusa_time_becomes_utc(self): self.assertEqual(M.haya_utc("2026-12-23 07:16:52.559 +05:30"), "2026-12-23 01:46:52")
+    def test_strong_entry_beats_a_guess(self):
+        q = {"quick": {"entry": dict(title="Exploit", time="2026-12-23 01:46:35 UTC", ips=["10.0.0.1"], confidence="Strong", detail="GET /x")}}
+        g = lambda s, t: M.uni_best_entry({"entry": {"status": s, "vector": "guess", "time": t}}, q)["entry"]["vector"]
+        self.assertEqual(g("PROBABLE", ""), "Exploit from 10.0.0.1"); self.assertEqual(g("DETERMINED", "2026-12-23 01:46:37"), "Exploit from 10.0.0.1"); self.assertEqual(g("DETERMINED", "2026-12-22 01:00:00"), "guess")
+    def test_internal_attacker_address_is_an_ioc(self):
+        r = M.ioc_flag({"quick": {"ips": [dict(ip="172.20.1.8", sev="CRITICAL", did=["Exploit"], first="", last="", count=3)]}}, None)
+        self.assertEqual([(x["value"], x["kind"], x["sev"], x["count"]) for x in r], [("172.20.1.8", "ip (internal)", "CRITICAL", 3)])
 if __name__ == "__main__": unittest.main()

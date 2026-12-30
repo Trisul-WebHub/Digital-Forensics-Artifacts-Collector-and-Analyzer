@@ -10,15 +10,15 @@ DEEP = ("windows", "linux", "macos")          # the detailed engine supports the
 NAMES = {"windows": "Windows", "linux": "Linux", "macos": "macOS", "esxi": "VMware ESXi", "bsd": "BSD", "unknown": "Unknown system"}
 SAME = [re.compile(x, re.I) for x in (      # both engines name the same event differently; a successful logon is never folded into the failures before it
     r"^(?!.*successful logon).*(?:brute|password guess|failed (?:password|log))", r"reverse shell|/dev/tcp", r"log (?:was )?cleared|\b(?:1102|104)\]", r"web ?shell", r"ransom|shadow cop",
-    r"new (?:user|account)|account created|user created", r"\b7045\b|new service|service install", r"\b4104\b|script block|encoded powershell", r"history (?:clear|deleted|disabled)", r"piped to shell|downloaded and run")]
+    r"malware detected|defender alert|defender threat|antivirus|file quarantined", r"new (?:user|account)|account created|user created", r"\b7045\b|new service|service install", r"\b4104\b|script block|encoded powershell", r"history (?:clear|deleted|disabled)", r"piped to shell|downloaded and run")]
 
 def dumps_in(path):
     if os.path.isfile(path): return [path] if DUMP.search(path) else []
     return sorted(os.path.join(d, f) for d, _, fs in os.walk(path) for f in fs if DUMP.search(f) and os.path.getsize(os.path.join(d, f)) > 1 << 20)
 
-def quick(evidence, out, log, started=None):
+def quick(evidence, out, log, started=None, args=()):
     """First pass over a folder or archive. Returns results.json as a dict; raises RuntimeError when it fails."""
-    cmd = [sys.executable, "-u", str(HERE / "ufir.py"), "analyze", os.path.abspath(evidence), "--report-dir", str(out), "--data-only"]
+    cmd = [sys.executable, "-u", str(HERE / "ufir.py"), "analyze", os.path.abspath(evidence), "--report-dir", str(out), "--data-only", *args]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=os.name != "nt")
     if started: started(p)
     last = ""
@@ -66,6 +66,7 @@ def merge(data, q, extra_notes=()):
     e = q.get("entry")
     data["quick"] = dict(verdict=q["verdict"], both=both, gaps=q["gaps"], notes=[*extra_notes, *(n for n in q["notes"] if "Run again with --memory" not in n)],
                          entry=dict(e, time=_t(e["time"], utc) + (" UTC" if utc else "")) if e else None,
+                         ips=[dict(ip=i["indicator"], sev=i["severity"].upper(), did=i["activity"].split("; "), first=_t(i["first"], utc), last=_t(i["last"], utc), count=int(i["count"])) for i in q["iocs"] if i["type"] == "IP address" and i["severity"].upper() in ("CRITICAL", "HIGH", "MEDIUM")],
                          files=[["file", os.path.basename(i["indicator"].replace("\\", "/"))[:40], i["indicator"][:110], i["activity"][:150]] for i in q["iocs"] if i["type"] != "IP address"][:25])
     return data
 
