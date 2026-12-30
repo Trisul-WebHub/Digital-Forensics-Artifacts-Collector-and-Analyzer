@@ -8,7 +8,7 @@ umask 077
 LC_ALL=C; export LC_ALL
 PATH=$PATH:/sbin:/usr/sbin:/usr/local/sbin:/usr/local/bin; export PATH
 HERE=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
-OUTP=. DAYS=30 MAXMB=512 MEM=0 PACK=1
+OUTP=. DAYS=30 MAXMB=512 MEM=0 PACK=1 RAMNOTE=
 usage() { sed -n '2,8p' "$0"; }
 while getopts "o:d:m:Mnh" a; do case $a in
   o) OUTP=$OPTARG;; d) DAYS=$OPTARG;; m) MAXMB=$OPTARG;; M) MEM=1;; n) PACK=0;; h) usage; exit 0;; *) usage; exit 2;;
@@ -79,8 +79,14 @@ J
 # ---------- 1. volatile data first ----------
 if [ $MEM = 1 ]; then
   if [ $OS = linux ] && [ -f "$HERE/tools/avml" ]; then
+    fs=$(stat -f -c %T "$D" 2>/dev/null); kb=$(awk '/^MemTotal/{print $2}' /proc/meminfo)
+    if [ "$fs" = msdos ] && [ "${kb:-0}" -gt 3600000 ]; then
+      RAMNOTE="RAM NOT CAPTURED: this drive is FAT32, which cannot hold a file over 4 GB. Format it as exFAT (this erases it) or use -o with another external drive."
+      echo "WARNING: $RAMNOTE" >&2; echo "$RAMNOTE" >"$D/memory_skipped.txt"
+    else
     step "RAM image"; mkdir -p "$D/memory"; [ -x "$HERE/tools/avml" ] || chmod +x "$HERE/tools/avml"
     run 3600 memory/avml.txt "'$HERE/tools/avml' '$D/memory/memory.lime' && echo done"
+    fi
   else echo "RAM capture skipped: Linux + tools/avml only. For a VM on ESXi use a snapshot with memory." | tee "$D/memory_skipped.txt"; fi
 fi
 step "Processes and network"
@@ -222,4 +228,5 @@ if [ $PACK = 1 ]; then
 fi
 if [ -n "$SUDO_UID" ]; then chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$D" "$D.tar.gz" "$D.tar.gz.sha256" 2>/dev/null; fi
 step "Done"
+[ -z "$RAMNOTE" ] || echo "WARNING: $RAMNOTE Everything else was collected." >&2
 echo "EVIDENCE=$RESULT"

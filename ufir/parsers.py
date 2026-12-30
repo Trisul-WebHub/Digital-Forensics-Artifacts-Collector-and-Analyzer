@@ -193,7 +193,8 @@ def _event(c, chan, eid, ts, g, d, src, tasks):
         if eid in (5001, 5010, 5012): c.add(HIGH, "defense-evasion", "defender-disabled", "Microsoft Defender protection disabled", "", ts, src, key=str(eid), mitre="T1562.001")
         elif eid == 5007:
             v = g("New Value") or g("New_Value")
-            if re.search(r"\\Exclusions\\|Disable\w+ = 0x1", v): c.add(MEDIUM, "defense-evasion", "defender-config", "Defender exclusion or disable setting changed", v, ts, src, mitre="T1562.001")
+            own = re.search(r"\\Features\\EcsConfigs\\|\\NIS\\Consumers\\IPS\\DisableBm", v)      # feature flags that Defender updates by itself
+            if not own and re.search(r"\\Exclusions\\|Disable\w+ = 0x1", v): c.add(MEDIUM, "defense-evasion", "defender-config", "Defender exclusion or disable setting changed", v, ts, src, mitre="T1562.001")
         else:
             n = g("Threat Name"); p = re.sub(r"^(?:file|containerfile):_", "", g("Path"))
             c.add(HIGH, "execution", "av-detect", "Malware detected by Microsoft Defender", f"{n} in {p}", ts, src, key=f"{n} {p}", mitre="T1204", files=[p] if p else [])

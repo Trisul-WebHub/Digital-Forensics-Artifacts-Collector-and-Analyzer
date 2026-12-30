@@ -58,7 +58,7 @@ def analyze(a, ev=None):
 
 OSES = {"windows": "Windows", "linux": "Linux", "macos": "macOS", "esxi": "VMware ESXi", "bsd": "BSD or other Unix"}
 STEPS = {
- "windows": "1. Open this folder on the Windows device.\n2. Right-click collect.bat and choose Run as administrator.\n3. Wait for Done and EVIDENCE=...\n\nWith RAM: use collect_with_RAM.bat in step 2 instead (needs tools\\winpmem.exe, 64-bit Windows and free space\nlarger than the RAM). No zip is made then: copy the whole folder inside evidence.",
+ "windows": "1. Open this folder on the Windows device.\n2. Right-click collect.bat and choose Run as administrator.\n3. Wait for Done and EVIDENCE=...\n\nWith RAM: use collect_with_RAM.bat in step 2 instead (needs tools\\winpmem.exe, a USB drive formatted\nas exFAT or NTFS because FAT32 cannot hold files over 4 GB, 64-bit Windows and free space\nlarger than the RAM). No zip is made then: copy the whole folder inside evidence.",
  "linux": "1. Open a terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nWith RAM (needs tools/avml):\n   sudo sh collect.sh -M -o ./evidence",
  "macos": "1. Open Terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nIf files are missing, give Terminal Full Disk Access in System Settings and run it again.",
  "esxi": "1. Upload collect.sh to a datastore with the vSphere or Host Client.\n2. In the ESXi shell:\n   cd /vmfs/volumes/DATASTORE && sh collect.sh -o ./evidence\n3. Download the .tar.gz from the datastore.",

@@ -58,12 +58,25 @@ def verify(root):
         else: bad.append(x[2])
     return ok, bad, miss
 
+def cut_dump(path):
+    """Why a RAM image is unusable, or "". WinPmem says so in its output; a FAT32 drive stops every file just below 4 GB."""
+    size = os.path.getsize(path); gb = f"{size / 2**30:.1f} GB"
+    try:
+        with open(os.path.join(os.path.dirname(path), "winpmem_output.txt"), errors="replace") as f: bad = re.search(r"Failed to write|terribly wrong", f.read())
+    except OSError: bad = None
+    if 2**32 - 2**24 <= size < 2**32: return f"it stops at {gb}, the largest file a FAT32 drive can hold. Capture the RAM again on a drive formatted as exFAT or NTFS"
+    if bad: return f"the capture stopped early at {gb} (disk full?). Capture the RAM again on a drive with more free space than the RAM"
+    return ""
+
 def memory(c, dumps, log):
     vol = shutil.which("vol") or shutil.which("vol3")
     if not vol: c.notes.append("Memory image present but Volatility 3 is not installed, so it was not analysed."); return
     for d in dumps:
         rel = os.path.relpath(d, c.root)
         if c.os and c.os != "windows": c.notes.append(f"{rel}: only Windows memory images are analysed automatically. Linux images need a matching symbol table."); continue
+        why = cut_dump(d)
+        if why:
+            c.incomplete = True; c.notes.append(f"The RAM image {rel} is incomplete and was not analysed: {why}."); log(f"memory: {rel} is incomplete, skipped: {why}"); continue
         plug = ["windows.pslist", "windows.cmdline", "windows.netscan", "windows.malfind", "windows.svcscan"]
         def go(p):
             cmd = [vol, "-q", "-r", "json", "-f", d, p]
@@ -73,6 +86,8 @@ def memory(c, dumps, log):
             except ValueError: return p, None, (r.stderr.strip().splitlines() or ["no output"])[-1][:200]
         log(f"memory: {rel} (Volatility, can take several minutes)")
         first = go(plug[0])                      # alone first: it prepares the symbol cache the others share
+        if first[1] is None and "kernel.layer_name" in first[2]:
+            c.incomplete = True; c.notes.append(f"The RAM image {rel} could not be read: no Windows kernel was found in it. The capture is damaged or incomplete, or this Windows build is not supported by Volatility yet."); c.commands.append((f"vol -r json -f {rel} {plug[0]}", "failed: no kernel found")); continue
         with ThreadPoolExecutor(3) as ex: res = {p: (v, e) for p, v, e in [first, *ex.map(go, plug[1:])]}
         for p, (v, e) in res.items():
             if v is None: c.notes.append(f"Memory: {p} failed, so its results are missing ({e})")
@@ -142,7 +157,7 @@ def analyse(evidence, out, tz=None, use_memory=False, iocs=None, log=print):
             if len(x) >= 5 and not l.startswith("#"): col.append(x + [""] * (6 - len(x)))
     r = dict(host=host, os=c.os, release=meta.get("release", ""), meta=meta, tz=c.tz, evidence=os.path.abspath(evidence), archive_sha256=arch, manifest=man, files=len(files), parsed=c.files_done,
              groups=group(c.findings), coverage=c.coverage, ranges=c.log_range, notes=c.notes, commands=c.commands, collection=col, conns=c.conns, logons=c.logons, started=started, version=__version__)
-    r["gaps"] = [t for k, t in EXPECT.get(c.os, []) if k not in c.coverage]
+    r["gaps"] = [t for k, t in EXPECT.get(c.os, []) if k not in c.coverage] + (["RAM (the image is unusable, see section 8)"] if getattr(c, "incomplete", False) else [])
     correlate(r)
     write_data(r, c, hashes, root, out)
     return r

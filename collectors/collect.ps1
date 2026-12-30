@@ -88,14 +88,28 @@ $cap = ("" + $cap) -replace '["\\]', ''
 [IO.File]::WriteAllText((Join-Path $D "meta.json"), ('{{"tool":"ufir","collector":"collect.ps1 1.0","host":"{0}","os":"windows","release":"{1}","kernel":"{2}","collected_utc":"{3}","tz_offset":"{4}","root":"{5}","days":{6},"collector_pid":{7}}}' -f $env:COMPUTERNAME, $cap, [Environment]::OSVersion.Version, $start.ToString("yyyy-MM-ddTHH:mm:ssZ"), $tz, $(if ($admin) {"yes"} else {"no"}), $Days, $PID), $utf8)
 
 # ---------- 1. volatile ----------
+# Reason why a full RAM image cannot be saved on this drive, or "" if it can.
+function RamBlock($format, $free, $ram) {
+  $gb = "{0:N0} GB" -f ($ram / 1GB)
+  if ($format -match '^FAT' -and $ram -gt 3.5GB) { return "this drive is $format, which cannot hold a file over 4 GB, and this computer has $gb of RAM. Format the USB drive as exFAT or NTFS (this erases it, so copy your files off first), or use -Out with another external drive." }
+  if ($free -gt 0 -and $free -lt ($ram + 2GB)) { return ("only {0:N0} GB is free on this drive and this computer has $gb of RAM. Use a larger drive." -f ($free / 1GB)) }
+  ""
+}
+$ramNote = ""
 if ($Memory) {
   $wp = Join-Path $Here "tools\winpmem.exe"
-  if (Test-Path -LiteralPath $wp) { Step "RAM image"; $raw = Dest "memory\memory.raw"; $m = & $wp $raw 2>&1 | Out-String; $rc = $LASTEXITCODE
+  $fmt = ""; $free = 0; $ram = 0
+  try { $ram = [double](Wmi Win32_ComputerSystem).TotalPhysicalMemory } catch {}
+  try { $dv = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($D)); $fmt = $dv.DriveFormat; $free = [double]$dv.AvailableFreeSpace } catch {}
+  $why = RamBlock $fmt $free $ram
+  if ($why) { $ramNote = "RAM NOT CAPTURED: " + $why; Write-Warning $ramNote; Log "RUN" "SKIPPED" "memory" "winpmem" $why }
+  elseif (Test-Path -LiteralPath $wp) { Step "RAM image"; $raw = Dest "memory\memory.raw"; $m = & $wp $raw 2>&1 | Out-String; $rc = $LASTEXITCODE
     [IO.File]::WriteAllText((Dest "memory\winpmem_output.txt"), $m, $utf8)
     $got = 0; if (Test-Path -LiteralPath $raw) { $got = (Get-Item -LiteralPath $raw).Length }
     $note = "{0:N0} MB written" -f ($got / 1MB); Log "RUN" "rc=$rc" "memory\memory.raw" "winpmem.exe memory.raw" $note
-    if ($got -lt 100MB) { Write-Warning "RAM capture failed (antivirus, Secure Boot or low disk space?). See memory\winpmem_output.txt. Collection continues." } else { Step ("RAM image: " + $note) } }
-  else { Write-Warning "RAM capture skipped: tools\winpmem.exe not found."; Log "RUN" "SKIPPED" "memory" "winpmem" "tools\winpmem.exe not found" }
+    if ($got -lt 100MB) { $ramNote = "RAM capture failed (antivirus, Secure Boot or low disk space?). See memory\winpmem_output.txt."; Write-Warning ($ramNote + " Collection continues.") }
+    elseif ($got -lt $ram * 0.95 -or $m -match "Failed to write|terribly wrong") { $ramNote = "RAM IMAGE IS INCOMPLETE ($note) and cannot be analysed. See memory\winpmem_output.txt."; Write-Warning $ramNote; Log "RUN" "INCOMPLETE" "memory\memory.raw" "winpmem.exe" $ramNote } else { Step ("RAM image: " + $note) } }
+  else { $ramNote = "RAM NOT CAPTURED: tools\winpmem.exe not found."; Write-Warning $ramNote; Log "RUN" "SKIPPED" "memory" "winpmem" "tools\winpmem.exe not found" }
 }
 Step "Processes and network"
 Run "process\processes.csv" { Wmi Win32_Process | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, @{n="Created";e={ if ($_.CreationDate -is [string]) { $_.ConvertToDateTime($_.CreationDate).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") } elseif ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") } }} }
@@ -214,4 +228,5 @@ if (-not $NoZip -and -not $Memory) {
   } catch { Write-Warning "Zip not created (needs .NET 4.5). Copy the folder instead." }
 }
 Step "Done"
+if ($ramNote) { Write-Host ""; Write-Warning $ramNote; Write-Host "Everything else was collected." }
 Write-Host "EVIDENCE=$result"

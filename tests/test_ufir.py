@@ -107,4 +107,16 @@ class T(unittest.TestCase):
         for o, want in (("windows", True), ("linux", False)):
             subprocess.run([sys.executable, "-B", d + "/ufir.py", "kit", d + "/" + o, "--os", o], check=True, capture_output=True)
             self.assertEqual(os.path.exists(d + f"/{o}/tools/FTK_Imager/FTK Imager.exe"), want)
+
+class Ram(unittest.TestCase):
+    def test_cut_images_are_recognised(self):
+        from ufir.analyze import cut_dump
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "memory.raw")
+            for size, bad in ((4286578688, True), (8 << 30, False), (2 << 30, False)):
+                with open(p, "wb") as f: f.truncate(size)          # sparse, takes no space
+                self.assertEqual(bool(cut_dump(p)), bad, size)
+            with open(os.path.join(d, "winpmem_output.txt"), "w") as f: f.write("Failed to write padding")
+            self.assertTrue(cut_dump(p))
+
 if __name__ == "__main__": unittest.main()
