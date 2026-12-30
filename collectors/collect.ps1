@@ -1,12 +1,14 @@
 <#
 Universal forensics collector for Windows (7 / Server 2008 R2 and later, PowerShell 2.0+).
 Installs nothing, changes no setting, uses no network. Run as Administrator.
-  -Out DIR   -Days 30   -MaxMB 1024   -Memory (needs tools\winpmem.exe)   -Credentials (also SAM/SECURITY hives)   -NoZip
+  -Out DIR (default: "evidence" next to this script)   -Days 30   -MaxMB 1024   -Memory (needs tools\winpmem.exe)   -Credentials (also SAM/SECURITY hives)   -NoZip
 #>
-param([string]$Out=".", [int]$Days=30, [int]$MaxMB=1024, [switch]$Memory, [switch]$Credentials, [switch]$NoZip)
+param([string]$Out="", [int]$Days=30, [int]$MaxMB=1024, [switch]$Memory, [switch]$Credentials, [switch]$NoZip)
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# "Run as administrator" starts in System32, so the default must not depend on the current folder.
+if (-not $Out) { $Out = Join-Path $Here "evidence" }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $start = [DateTime]::UtcNow
 $since = (Get-Date).AddDays(-$Days)
