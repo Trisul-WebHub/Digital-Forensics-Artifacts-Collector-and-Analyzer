@@ -146,13 +146,13 @@ def menu():
         if where == "other" or o == here: break
         print(f"\nThis computer runs {OSES[here]}, not {OSES[o]}. Choose Another device.")
     if where == "other" and o != "windows":
-        where = pick("How will you reach the device?", [("usb", "USB kit (isolated device, no network)"), ("ssh", "SSH over the network")])
+        where = pick("How will you reach the device?", [("usb", "Kit folder to copy to the device (works without network)"), ("ssh", "SSH over the network")])
 
     if where in ("usb", "other"):
         print("\nStep 3: Path"); dr = usb_drives()
-        if dr: print("Drives found: " + ", ".join(dr))
-        else: print("No USB drive was found. Connect one, or give any folder and copy it later.")
-        base = folder("USB drive or folder for the kit", dr[0] if dr else "")
+        print("The kit is a normal folder. Save it anywhere, then copy it to the device by USB, shared folder, remote desktop or ISO.")
+        if dr: print("USB drives connected: " + ", ".join(dr))
+        base = folder("Folder to save the kit in", os.path.join(HERE, "cases"))
         dest = os.path.join(base, f"forensics_kit_{o}"); n = 2
         while os.path.exists(dest): dest = os.path.join(base, f"forensics_kit_{o}_{n}"); n += 1
         return main(["kit", dest, "--os", o])
