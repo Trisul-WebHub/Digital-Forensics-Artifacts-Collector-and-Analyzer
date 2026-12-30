@@ -1,0 +1,15 @@
+# Never commit evidence, reports or binaries
+__pycache__/
+*.pyc
+/cases/
+/evidence/
+/tools/
+/forensics_output/
+/collectors/tools/*
+!/collectors/tools/.gitkeep
+*.evtx
+*.raw
+*.lime
+*.dmp
+*.tar.gz
+*.zip

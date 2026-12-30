@@ -1,15 +1,61 @@
 # 🛡 Digital Forensics Artifacts Collector and Analyzer with AI
 
-A unified, multi-OS live forensics acquisition and automated AI analysis tool built in Python for **Windows, Linux, and macOS**. It streamlines evidence collection, log parsing, threat hunting, and reporting into a single interactive workflow.
+Collects evidence, analyses it and writes the report for **Windows, Linux, macOS, VMware ESXi and BSD**.
+Use it only on systems you are authorised to examine.
 
-## 🚀 Key Features
-- **Live Artifacts Acquisition:** Collects OS-native forensic artifacts (EVTX logs, Registry hives, shell history, auth/audit logs, running processes, and persistence mechanisms).
-- **Automated Parsing & Threat Hunting:** Built-in analysis for system logs, suspicious processes, and persistence indicators.
-- **Interactive Reporting:** Generates clean HTML dashboards with timeline views and supports JSON/CSV/PDF exports.
-- **Cross-Platform Support:** Works seamlessly across Windows, Linux (Ubuntu/Kali/CentOS), and macOS environments.
+## Two ways to analyse
 
-## 📋 Prerequisites
-- **Python 3.8+**
-- Required Python libraries:
-  ```bash
-  pip install python-evtx volatility3 python-registry requests tqdm
+| | Main tool (web GUI) | Universal engine |
+|---|---|---|
+| Start | `python3 forensics_master_FINAL.py`, then open http://localhost:5000 | **Universal** tab in the GUI, or `./start.sh` |
+| Systems | Windows, Linux, macOS | Also ESXi and BSD |
+| Needs on the target | Python | Nothing: shell script or PowerShell |
+| Strength | Hayabusa, Chainsaw, YARA, VirusTotal/AbuseIPDB, AI review | Fast first answer: likely entry point, timeline, web/IIS attacks, ransomware, missing evidence |
+| Internet | Downloads tools; cloud AI and reputation checks send data out | None (Volatility may download symbols) |
+
+## Setup
+
+```bash
+git clone https://github.com/Trisul-WebHub/Digital-Forensics-Artifacts-Collector-and-Analyzer
+cd Digital-Forensics-Artifacts-Collector-and-Analyzer
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+```
+
+The universal engine is tested on Python 3.12.
+
+## Universal engine
+
+```bash
+./start.sh                                          # menu
+python3 ufir.py run                                 # this computer
+python3 ufir.py run --ssh root@HOST                 # remote Linux, macOS, BSD, ESXi
+python3 ufir.py kit /media/usb/kit                  # USB kit, also for Windows
+python3 ufir.py analyze EVIDENCE --case "Name"      # folder, .zip or .tar.gz
+python3 ufir.py analyze EVIDENCE --memory           # with Volatility 3
+```
+
+- **Windows:** right-click `collect.bat` in the kit, Run as administrator, then analyse the .zip it makes.
+- **ESXi:** `/tmp` is small, so add `--remote-dir /vmfs/volumes/DATASTORE`.
+- **RAM capture:** put `avml` (Linux) or `winpmem.exe` (Windows) in `collectors/tools/`.
+- **Output:** `report.html`, `report.docx`, `timeline.csv`, `findings.csv`, `iocs.csv`, `evidence_hashes.csv`, `results.json`.
+- **Your own rules:** edit `ufir/rules.py`.
+
+Results are `Compromise indicated`, `Suspicious activity found`, `No clear sign`, `Inconclusive` (main logs missing) or `No result` (nothing readable).
+
+## Limits
+
+- Detection is rule based. It can miss new techniques and flag normal administration, so an analyst must confirm every result.
+- Not covered: phones, network devices and raw disk images (mount them read-only and analyse the folder).
+- Evidence holds personal data. `.gitignore` keeps common evidence files out of Git, but check before every commit.
+- If you choose a cloud AI provider, findings from the evidence are sent to that provider.
+
+## Tests
+
+```bash
+python3 -W ignore -m unittest tests.test_ufir tests.test_web
+```
+
+## License
+
+See [LICENSE](LICENSE).
