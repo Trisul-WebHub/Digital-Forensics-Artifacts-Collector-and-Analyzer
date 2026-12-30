@@ -13942,220 +13942,736 @@ HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>🛡 Forensics Master Analyzer</title>
+<title>Forensics Master Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0d1117;--bg2:#161b22;--bg3:#1c2128;--border:#30363d;--accent:#238636;--blue:#1f6feb;--red:#f85149;--orange:#f97316;--yellow:#e3b341;--text:#e6edf3;--dim:#8b949e}
+/* ═══════════════════════════════════════════════
+   DESIGN TOKENS — Apple / Samsung premium light
+   ═══════════════════════════════════════════════ */
+:root{
+  --bg:        #f2f4f8;
+  --bg1:       #e8eaf0;
+  --bg2:       #ffffff;
+  --bg3:       #f7f8fc;
+  --bg4:       #eef0f8;
+  --glass:     rgba(0,0,0,0.03);
+  --glass-b:   rgba(0,0,0,0.06);
+  --border:    rgba(0,0,0,0.08);
+  --border-h:  rgba(0,0,0,0.15);
+
+  --accent:    #4f46e5;
+  --accent2:   #6366f1;
+  --accent-g:  linear-gradient(135deg,#4f46e5,#7c3aed);
+  --blue:      #2563eb;
+  --blue-g:    linear-gradient(135deg,#1d4ed8,#2563eb);
+  --green:     #059669;
+  --green-g:   linear-gradient(135deg,#047857,#059669);
+  --red:       #dc2626;
+  --orange:    #ea580c;
+  --yellow:    #d97706;
+  --purple:    #9333ea;
+  --cyan:      #0891b2;
+
+  --text:      #0f172a;
+  --text2:     #475569;
+  --text3:     #94a3b8;
+
+  --radius:    14px;
+  --radius-s:  8px;
+  --radius-xs: 6px;
+  --shadow:    0 2px 16px rgba(0,0,0,0.08);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.12);
+  --glow:      0 0 32px rgba(79,70,229,0.12);
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
-.hdr{background:var(--bg2);border-bottom:1px solid var(--border);padding:14px 28px;display:flex;align-items:center;gap:14px}
-.hdr h1{font-size:19px;font-weight:700}
-.ver{font-size:11px;color:var(--dim);background:var(--bg3);padding:2px 8px;border-radius:12px;border:1px solid var(--border)}
-.wrap{max-width:1100px;margin:0 auto;padding:28px 20px}
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:22px}
-.tab{padding:10px 16px;cursor:pointer;font-size:13px;color:var(--dim);border-bottom:2px solid transparent;transition:all .15s}
-.tab.active{color:var(--text);border-bottom-color:var(--blue)}
+html{scroll-behavior:smooth}
+
+body{
+  font-family:'Inter',system-ui,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%,rgba(79,70,229,0.06),transparent),
+    radial-gradient(ellipse 60% 40% at 80% 80%,rgba(124,58,237,0.04),transparent);
+}
+
+/* ── Scrollbar ─────────────────────────────── */
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(0,0,0,0.15);border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,0.28)}
+
+/* ── Header ─────────────────────────────────── */
+.hdr{
+  position:sticky;top:0;z-index:100;
+  background:rgba(242,244,248,0.85);
+  backdrop-filter:blur(20px) saturate(1.8);
+  -webkit-backdrop-filter:blur(20px) saturate(1.8);
+  border-bottom:1px solid var(--border);
+  padding:0 28px;
+  height:60px;
+  display:flex;align-items:center;gap:14px;
+}
+.hdr-logo{
+  display:flex;align-items:center;gap:10px;
+}
+.hdr-icon{
+  width:36px;height:36px;border-radius:10px;
+  background:var(--accent-g);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;
+  box-shadow:0 2px 12px rgba(99,102,241,0.4);
+}
+.hdr-title{
+  font-size:15px;font-weight:700;letter-spacing:-0.3px;
+}
+.hdr-sub{
+  font-size:11px;color:var(--text3);font-weight:400;
+}
+.ver-pill{
+  font-size:10px;font-weight:600;color:var(--accent2);
+  background:rgba(99,102,241,0.12);
+  border:1px solid rgba(99,102,241,0.25);
+  padding:3px 9px;border-radius:99px;
+  letter-spacing:0.3px;
+}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+/* ── Wrapper ─────────────────────────────────── */
+.wrap{max-width:1140px;margin:0 auto;padding:28px 20px}
+
+/* ── Tabs ─────────────────────────────────────── */
+.tabs{
+  display:flex;gap:2px;
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:4px;
+  margin-bottom:24px;
+  width:fit-content;
+}
+.tab{
+  padding:8px 16px;
+  cursor:pointer;
+  font-size:12.5px;font-weight:500;
+  color:var(--text2);
+  border-radius:9px;
+  transition:all .2s ease;
+  user-select:none;
+  display:flex;align-items:center;gap:6px;
+  white-space:nowrap;
+}
+.tab:hover{color:var(--text);background:var(--glass)}
+.tab.active{
+  color:var(--text);
+  background:var(--bg4);
+  box-shadow:0 1px 8px rgba(0,0,0,0.4);
+  font-weight:600;
+}
+
 .tp{display:none}.tp.active{display:block}
-.card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;margin-bottom:20px;overflow:hidden}
-.ch{padding:13px 18px;border-bottom:1px solid var(--border);font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
-.cb{padding:18px}
+
+/* ── Cards ─────────────────────────────────────── */
+.card{
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  margin-bottom:16px;
+  overflow:hidden;
+  transition:border-color .2s;
+}
+.card:hover{border-color:var(--border-h)}
+
+.ch{
+  padding:14px 20px;
+  border-bottom:1px solid var(--border);
+  font-weight:600;font-size:13.5px;
+  display:flex;align-items:center;gap:9px;
+  background:var(--glass);
+}
+.ch-icon{
+  width:28px;height:28px;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;flex-shrink:0;
+}
+.ch-icon.indigo{background:rgba(99,102,241,0.15)}
+.ch-icon.blue{background:rgba(59,130,246,0.15)}
+.ch-icon.green{background:rgba(16,185,129,0.15)}
+.ch-icon.orange{background:rgba(249,115,22,0.15)}
+.ch-icon.red{background:rgba(239,68,68,0.15)}
+.ch-icon.purple{background:rgba(168,85,247,0.15)}
+.ch-icon.cyan{background:rgba(6,182,212,0.15)}
+
+.cb{padding:20px}
+
+/* ── Grid layouts ────────────────────────────── */
 .fr{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
 .fr.full{grid-template-columns:1fr}
-label{display:block;font-size:11px;color:var(--dim);margin-bottom:5px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
-input[type=text],input[type=password],select{width:100%;padding:8px 11px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none;transition:border-color .15s}
-input:focus,select:focus{border-color:var(--blue)}
-.hint{font-size:11px;color:var(--dim);margin-top:3px}
+.fr.three{grid-template-columns:1fr 1fr 1fr}
+
+/* ── Labels + Inputs ─────────────────────────── */
+label{
+  display:block;font-size:11px;font-weight:600;
+  color:var(--text3);
+  margin-bottom:6px;
+  text-transform:uppercase;letter-spacing:.6px;
+}
+input[type=text],input[type=password],select{
+  width:100%;
+  padding:10px 14px;
+  background:var(--bg3);
+  border:1px solid var(--border);
+  border-radius:var(--radius-s);
+  color:var(--text);
+  font-size:13px;font-family:'Inter',sans-serif;
+  outline:none;
+  transition:all .2s;
+}
+input[type=text]::placeholder,input[type=password]::placeholder{color:var(--text3)}
+input[type=text]:hover,input[type=password]:hover,select:hover{border-color:var(--border-h)}
+input[type=text]:focus,input[type=password]:focus,select:focus{
+  border-color:rgba(99,102,241,0.6);
+  box-shadow:0 0 0 3px rgba(99,102,241,0.12);
+  background:var(--bg4);
+}
+select{cursor:pointer;appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2364748b' viewBox='0 0 16 16'%3E%3Cpath d='M7.247 11.14L2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 12px center;
+  padding-right:36px;
+}
+.hint{font-size:11px;color:var(--text3);margin-top:5px;line-height:1.5}
+
+/* ── OS Selector Pills ──────────────────────── */
 .os-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.os-pill{cursor:pointer;border:2px solid var(--border);border-radius:8px;padding:13px 8px;text-align:center;transition:all .15s}
-.os-pill:hover{border-color:var(--blue);background:rgba(31,111,235,.08)}
-.os-pill.active{border-color:var(--blue);background:rgba(31,111,235,.15)}
-.os-pill .icon{font-size:26px}.os-pill .name{font-size:11px;font-weight:600;margin-top:5px}.os-pill .sub{font-size:10px;color:var(--dim);margin-top:1px}
-.cbr{display:flex;align-items:center;gap:8px;margin-bottom:9px}
-.cbr input[type=checkbox]{accent-color:var(--blue);width:15px;height:15px}
-.cbr label{margin:0;font-size:13px;text-transform:none;letter-spacing:0;color:var(--text);cursor:pointer}
-.btn{padding:9px 18px;border-radius:6px;border:none;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}
-.btn-g{background:var(--accent);color:#fff}.btn-g:hover{background:#2ea043}
-.btn-b{background:var(--blue);color:#fff}.btn-b:hover{background:#388bfd}
-.btn-o{background:transparent;border:1px solid var(--border);color:var(--text)}.btn-o:hover{border-color:var(--dim)}
-.btn:disabled{opacity:.4;cursor:not-allowed}
-.btn-row{display:flex;gap:10px;flex-wrap:wrap}
-#log{background:#0d1117;border:1px solid var(--border);border-radius:7px;padding:12px 14px;font-family:'Consolas',monospace;font-size:12px;height:320px;overflow-y:auto;line-height:1.7}
-.lok{color:#3fb950}.lwarn{color:#e3b341}.lerr{color:#f85149}.linfo{color:#79c0ff}.lhead{color:#d2a8ff;font-weight:700}.lcrit{color:#ff7b72;font-weight:700}
-.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:600}
-.bi{background:rgba(139,148,158,.15);color:var(--dim)}
-.br{background:rgba(31,111,235,.15);color:#79c0ff}
-.bd{background:rgba(35,134,54,.15);color:#3fb950}
-.be{background:rgba(248,81,73,.15);color:#f85149}
-.pulse{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 1.4s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.pw{background:var(--bg3);border-radius:4px;height:5px;margin:10px 0;overflow:hidden}
-.pb{height:100%;background:var(--blue);border-radius:4px;transition:width .4s ease}
-.sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:18px}
-.sb{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center}
-.sb .n{font-size:26px;font-weight:700}.sb .l{font-size:11px;color:var(--dim);margin-top:2px}
-.sb.red .n{color:var(--red)}.sb.ora .n{color:var(--orange)}.sb.blu .n{color:#79c0ff}
+.os-pill{
+  cursor:pointer;
+  border:1.5px solid var(--border);
+  border-radius:var(--radius-s);
+  padding:16px 10px 14px;
+  text-align:center;
+  transition:all .2s;
+  background:var(--glass);
+  user-select:none;
+}
+.os-pill:hover{
+  border-color:rgba(99,102,241,0.4);
+  background:rgba(99,102,241,0.06);
+  transform:translateY(-1px);
+}
+.os-pill.active{
+  border-color:rgba(99,102,241,0.6);
+  background:rgba(99,102,241,0.1);
+  box-shadow:0 0 0 1px rgba(99,102,241,0.2), var(--glow);
+}
+.os-pill .icon{font-size:28px;margin-bottom:7px;display:block}
+.os-pill .name{font-size:12px;font-weight:600;letter-spacing:.1px}
+.os-pill .sub{font-size:10px;color:var(--text3);margin-top:3px;line-height:1.4}
+
+/* ── Checkbox rows ────────────────────────── */
+.cbr{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.cbr input[type=checkbox]{
+  accent-color:var(--accent);
+  width:16px;height:16px;cursor:pointer;
+  border-radius:4px;
+}
+.cbr label{
+  margin:0;font-size:13px;text-transform:none;letter-spacing:0;
+  color:var(--text);cursor:pointer;font-weight:400;
+}
+
+/* ── Buttons ─────────────────────────────────── */
+.btn{
+  padding:9px 18px;
+  border-radius:var(--radius-s);
+  border:none;cursor:pointer;
+  font-size:13px;font-weight:600;font-family:'Inter',sans-serif;
+  transition:all .18s;
+  display:inline-flex;align-items:center;gap:6px;
+  user-select:none;
+  position:relative;overflow:hidden;
+}
+.btn::after{
+  content:'';position:absolute;inset:0;
+  background:rgba(255,255,255,0);
+  transition:background .15s;
+}
+.btn:hover::after{background:rgba(255,255,255,0.06)}
+.btn:active{transform:scale(0.98)}
+.btn:disabled{opacity:.4;cursor:not-allowed;pointer-events:none}
+
+.btn-primary{
+  background:var(--accent-g);color:#fff;
+  box-shadow:0 2px 12px rgba(99,102,241,0.35);
+}
+.btn-primary:hover{box-shadow:0 4px 20px rgba(99,102,241,0.5)}
+
+.btn-blue{
+  background:var(--blue-g);color:#fff;
+  box-shadow:0 2px 12px rgba(59,130,246,0.3);
+}
+.btn-blue:hover{box-shadow:0 4px 20px rgba(59,130,246,0.45)}
+
+.btn-green{
+  background:var(--green-g);color:#fff;
+  box-shadow:0 2px 12px rgba(16,185,129,0.3);
+}
+.btn-green:hover{box-shadow:0 4px 20px rgba(16,185,129,0.45)}
+
+.btn-ghost{
+  background:var(--glass);
+  border:1px solid var(--border);
+  color:var(--text2);
+}
+.btn-ghost:hover{border-color:var(--border-h);color:var(--text)}
+
+.btn-danger{
+  background:transparent;
+  border:1px solid rgba(239,68,68,0.4);
+  color:var(--red);
+}
+.btn-danger:hover{background:rgba(239,68,68,0.1)}
+
+.btn-sm{padding:6px 13px;font-size:12px;border-radius:var(--radius-xs)}
+
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+
+/* ── Log / Console ──────────────────────────── */
+#log{
+  background:var(--bg1);
+  border:1px solid var(--border);
+  border-radius:var(--radius-s);
+  padding:14px 16px;
+  font-family:'JetBrains Mono','Consolas',monospace;
+  font-size:12px;
+  height:360px;
+  overflow-y:auto;
+  line-height:1.75;
+  letter-spacing:0.01em;
+}
+.lok{color:#34d399}.lwarn{color:#fbbf24}.lerr{color:#f87171}
+.linfo{color:#60a5fa}.lhead{color:#c084fc;font-weight:600}
+.lcrit{color:#fb7185;font-weight:700}
+
+/* ── Progress bar ────────────────────────────── */
+.pw{
+  background:rgba(255,255,255,0.05);
+  border-radius:99px;
+  height:4px;margin:12px 0;overflow:hidden;
+}
+.pb{
+  height:100%;
+  background:linear-gradient(90deg,var(--accent),var(--purple),var(--cyan));
+  background-size:200% 100%;
+  border-radius:99px;
+  transition:width .4s ease;
+  animation:shimmer 2s linear infinite;
+}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ── Stat grid ────────────────────────────────── */
+.sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-bottom:20px}
+.sb{
+  background:var(--bg3);
+  border:1px solid var(--border);
+  border-radius:var(--radius-s);
+  padding:16px 14px;
+  text-align:center;
+  transition:all .2s;
+}
+.sb:hover{border-color:var(--border-h);transform:translateY(-1px)}
+.sb .n{font-size:28px;font-weight:800;letter-spacing:-1px;line-height:1}
+.sb .l{font-size:11px;color:var(--text3);margin-top:5px;font-weight:500}
+.sb.red .n{color:var(--red);text-shadow:0 0 20px rgba(239,68,68,0.3)}
+.sb.ora .n{color:var(--orange);text-shadow:0 0 20px rgba(249,115,22,0.3)}
+.sb.blu .n{color:var(--blue);text-shadow:0 0 20px rgba(59,130,246,0.3)}
+.sb.grn .n{color:var(--green);text-shadow:0 0 20px rgba(16,185,129,0.3)}
+.sb.pur .n{color:var(--purple);text-shadow:0 0 20px rgba(168,85,247,0.3)}
+
+/* ── Badges ──────────────────────────────────── */
+.badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:4px 10px;border-radius:99px;
+  font-size:11px;font-weight:600;letter-spacing:.1px;
+}
+.bi{background:rgba(148,163,184,0.1);color:var(--text2)}
+.br{background:rgba(59,130,246,0.15);color:#60a5fa;border:1px solid rgba(59,130,246,0.2)}
+.bd{background:rgba(16,185,129,0.15);color:#34d399;border:1px solid rgba(16,185,129,0.2)}
+.be{background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.2)}
+
+/* Pulse dot */
+.pulse{width:7px;height:7px;border-radius:50%;background:currentColor;animation:blink 1.4s ease-in-out infinite;flex-shrink:0}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── Alert boxes ───────────────────────────── */
+.al{
+  padding:12px 16px;border-radius:var(--radius-s);
+  font-size:13px;line-height:1.5;margin-bottom:14px;
+}
+.al-i{background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);color:#93c5fd}
+.al-e{background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);color:#fca5a5}
+.al-s{background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);color:#6ee7b7}
+.al-w{background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.2);color:#fcd34d}
+
+/* ── Down-card (double col) ───────────────── */
 .dg{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.dc{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:center}
-.dc .ic{font-size:34px;margin-bottom:7px}.dc .ti{font-weight:600;font-size:14px;margin-bottom:3px}.dc .de{font-size:11px;color:var(--dim);margin-bottom:12px}
-.al{padding:11px 14px;border-radius:6px;font-size:13px;margin-bottom:14px}
-.al-i{background:rgba(31,111,235,.1);border:1px solid rgba(31,111,235,.3);color:#79c0ff}
-.al-e{background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);color:#f85149}
-.al-s{background:rgba(35,134,54,.1);border:1px solid rgba(35,134,54,.3);color:#3fb950}
-.stit{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;font-weight:600;margin-bottom:12px}
-hr{border:none;border-top:1px solid var(--border);margin:18px 0}
+.dc{
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:var(--radius-s);padding:20px;text-align:center;
+  transition:all .2s;cursor:default;
+}
+.dc:hover{border-color:var(--border-h);transform:translateY(-2px)}
+.dc .ic{font-size:36px;margin-bottom:10px}
+.dc .ti{font-weight:700;font-size:14px;margin-bottom:4px}
+.dc .de{font-size:11.5px;color:var(--text3);margin-bottom:14px;line-height:1.5}
+
+/* ── Section title ───────────────────────── */
+.stit{
+  font-size:11px;color:var(--text3);
+  text-transform:uppercase;letter-spacing:.7px;font-weight:700;
+  margin-bottom:12px;
+}
+
+/* ── Hive help grid ──────────────────────── */
 .hg{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px}
-.hb{background:var(--bg3);border-radius:6px;padding:10px}
-.hb .hl{color:var(--dim);margin-bottom:5px;font-weight:600}
-.hb code{font-family:monospace;color:#79c0ff;display:block;margin-top:2px}
+.hb{
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:var(--radius-xs);padding:14px;
+}
+.hb .hl{color:var(--text2);margin-bottom:8px;font-weight:600;font-size:12px}
+.hb code{
+  font-family:'JetBrains Mono',monospace;
+  color:var(--cyan);display:block;margin-top:4px;
+  font-size:11px;
+}
+
+hr{border:none;border-top:1px solid var(--border);margin:18px 0}
+
+/* ── Table ──────────────────────────────────── */
 table{width:100%;border-collapse:collapse;font-size:12px}
-th{padding:9px 11px;text-align:left;color:var(--dim);font-weight:600;background:var(--bg3)}
-td{padding:8px 11px;border-bottom:1px solid var(--border);word-break:break-all}
-@media(max-width:600px){.fr,.os-grid,.dg,.hg{grid-template-columns:1fr}}
+thead th{
+  padding:10px 12px;text-align:left;
+  color:var(--text3);font-weight:600;font-size:11px;
+  text-transform:uppercase;letter-spacing:.5px;
+  background:var(--bg3);position:sticky;top:0;
+}
+td{
+  padding:9px 12px;border-bottom:1px solid var(--border);
+  word-break:break-all;vertical-align:top;
+  font-size:12px;line-height:1.5;
+}
+tr:hover td{background:var(--glass)}
+.tbl-wrap{overflow-x:auto;border-radius:var(--radius-s);border:1px solid var(--border)}
+
+/* ── Reporting ──────────────────────────────── */
+input[type=datetime-local]{
+  width:100%;padding:9px 12px;
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:var(--radius-s);color:var(--text);
+  font-size:13px;font-family:'Inter',sans-serif;
+  color-scheme:dark;outline:none;transition:all .2s;
+}
+input[type=datetime-local]:focus{border-color:rgba(99,102,241,0.6);box-shadow:0 0 0 3px rgba(99,102,241,0.12)}
+.rjob{
+  border:1px solid var(--border);border-radius:var(--radius);
+  padding:18px 20px;margin-bottom:14px;
+  background:var(--bg3);transition:border-color .2s;
+}
+.rjob:hover{border-color:var(--border-h)}
+.rchip{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:8px 0;border-top:1px solid var(--border);font-size:12.5px;
+}
+
+/* ── Section badge ───────────────────────── */
+.section-badge{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:11px;font-weight:600;color:var(--text3);
+  background:var(--glass);border:1px solid var(--border);
+  padding:3px 9px;border-radius:99px;
+}
+
+/* ── Misc toggle/expandable ──────────────── */
+details summary{cursor:pointer;user-select:none;font-size:12px;color:var(--text3)}
+details summary:hover{color:var(--text2)}
+details[open] summary{color:var(--text2)}
+
+/* ── Responsive ──────────────────────────── */
+@media(max-width:768px){
+  .fr,.os-grid,.dg,.hg{grid-template-columns:1fr}
+  .fr.three{grid-template-columns:1fr}
+  .wrap{padding:16px 14px}
+  .tabs{overflow-x:auto;width:100%}
+  .os-grid{grid-template-columns:repeat(2,1fr)}
+}
+
+/* ── Focus rings ─────────────────────────── */
+:focus-visible{outline:2px solid rgba(99,102,241,0.6);outline-offset:2px}
 </style>
 </head>
 <body>
-<div class="hdr">
-  <span style="font-size:26px">🛡</span>
-  <div><h1>Forensics Master Analyzer</h1><span style="font-size:11px;color:var(--dim)">Windows · Linux · macOS · Kali</span></div>
-  <span class="ver">v2.0 All-in-One</span>
-  <div style="margin-left:auto">
-    <span id="gbadge" class="badge bi"><span class="pulse" style="display:none"></span><span id="gst">Idle</span></span>
-  </div>
-</div>
 
+<!-- ══════════════ HEADER ══════════════════ -->
+<header class="hdr">
+  <div class="hdr-logo">
+    <div class="hdr-icon">🛡</div>
+    <div>
+      <div class="hdr-title">Forensics Master Analyzer</div>
+      <div class="hdr-sub">Windows · Linux · macOS · Kali · Memory</div>
+    </div>
+  </div>
+  <span class="ver-pill">v2.0 All-in-One</span>
+  <div class="hdr-right">
+    <span id="gbadge" class="badge bi">
+      <span class="pulse" style="display:none"></span>
+      <span id="gst">Idle</span>
+    </span>
+  </div>
+</header>
+
+<!-- ══════════════ MAIN ═════════════════════ -->
 <div class="wrap">
+
+<!-- Tabs -->
 <div class="tabs">
   <div class="tab active" onclick="sw('configure',this)">⚙️ Configure</div>
-  <div class="tab" onclick="sw('monitor',this)">📊 Monitor</div>
+  <div class="tab" onclick="sw('monitor',this)">📡 Monitor</div>
   <div class="tab" onclick="sw('reporting',this)">📊 Reporting</div>
   <div class="tab" onclick="sw('registry',this)">🗝️ Registry</div>
   <div class="tab" onclick="sw('jobs',this)">📋 Jobs</div>
+  <div class="tab" onclick="location.href='/universal'">🌐 Universal</div>
 </div>
 
-<!-- CONFIGURE -->
+<!-- ═══════════ TAB: CONFIGURE ═══════════════ -->
 <div id="tp-configure" class="tp active">
-  <div class="card" id="card-mode"><div class="ch">🧭 Mode</div><div class="cb">
-    <div class="os-grid" style="grid-template-columns:1fr 1fr">
-      <div class="os-pill active" id="mode-analysis" onclick="setMode('analysis')"><div class="icon">🔍</div><div class="name">Analysis</div><div class="sub">collected evidence ka analysis + report</div></div>
-      <div class="os-pill" id="mode-acq" onclick="setMode('acq')"><div class="icon">📥</div><div class="name">Acquisition</div><div class="sub">collect evidence from this live machine</div></div>
-    </div>
-  </div></div>
 
-  <div class="card"><div class="ch">🖥️ Target OS</div><div class="cb">
-    <div class="os-grid" id="osg">
-      <div class="os-pill active" onclick="selOS('windows',this)"><div class="icon">🪟</div><div class="name">Windows</div><div class="sub">EVTX · Registry</div></div>
-      <div class="os-pill" onclick="selOS('linux',this)"><div class="icon">🐧</div><div class="name">Linux</div><div class="sub">Ubuntu · CentOS</div></div>
-      <div class="os-pill" onclick="selOS('kali',this)"><div class="icon">🎯</div><div class="name">Kali</div><div class="sub">Kali · Debian</div></div>
-      <div class="os-pill" onclick="selOS('macos',this)"><div class="icon">🍎</div><div class="name">macOS</div><div class="sub">LaunchAgents · TCC</div></div>
-      <div class="os-pill" onclick="selOS('memory',this)"><div class="icon">🧠</div><div class="name">Memory Only</div><div class="sub">RAM dump · Volatility3</div></div>
+  <!-- Mode -->
+  <div class="card" id="card-mode">
+    <div class="ch"><div class="ch-icon indigo">🧭</div>Mode</div>
+    <div class="cb">
+      <div class="os-grid" style="grid-template-columns:1fr 1fr;max-width:520px">
+        <div class="os-pill active" id="mode-analysis" onclick="setMode('analysis')">
+          <span class="icon">🔎</span>
+          <div class="name">Analysis</div>
+          <div class="sub">Analyze collected evidence &amp; generate report</div>
+        </div>
+        <div class="os-pill" id="mode-acq" onclick="setMode('acq')">
+          <span class="icon">📥</span>
+          <div class="name">Acquisition</div>
+          <div class="sub">Collect evidence from this live machine</div>
+        </div>
+      </div>
     </div>
-  </div></div>
+  </div>
 
-  <div class="card" id="card-acq" style="display:none"><div class="ch">📥 Acquisition</div><div class="cb">
-    <div class="os-grid" style="grid-template-columns:1fr 1fr;margin-bottom:14px">
-      <div class="os-pill active" id="dev-net" onclick="setDev('net')"><div class="icon">🌐</div><div class="name">Network Connected Device</div><div class="sub">tools install → is machine ka data collect</div></div>
-      <div class="os-pill" id="dev-q" onclick="setDev('q')"><div class="icon">🔒</div><div class="name">Quarantined Device</div><div class="sub">build an offline kit for a USB drive</div></div>
+  <!-- Target OS -->
+  <div class="card">
+    <div class="ch"><div class="ch-icon blue">🖥️</div>Target OS</div>
+    <div class="cb">
+      <div class="os-grid" id="osg">
+        <div class="os-pill active" onclick="selOS('windows',this)">
+          <span class="icon">🪟</span><div class="name">Windows</div>
+          <div class="sub">EVTX · Registry</div>
+        </div>
+        <div class="os-pill" onclick="selOS('linux',this)">
+          <span class="icon">🐧</span><div class="name">Linux</div>
+          <div class="sub">Ubuntu · CentOS</div>
+        </div>
+        <div class="os-pill" onclick="selOS('kali',this)">
+          <span class="icon">🎯</span><div class="name">Kali</div>
+          <div class="sub">Kali · Debian</div>
+        </div>
+        <div class="os-pill" onclick="selOS('macos',this)">
+          <span class="icon">🍎</span><div class="name">macOS</div>
+          <div class="sub">LaunchAgents · TCC</div>
+        </div>
+        <div class="os-pill" onclick="selOS('memory',this)">
+          <span class="icon">🧠</span><div class="name">Memory Only</div>
+          <div class="sub">RAM dump · Volatility3</div>
+        </div>
+      </div>
     </div>
+  </div>
 
-    <div id="acq-net">
-      <div class="al al-i" id="acq-note">Target OS above = the OS of this machine. Windows needs Administrator and Linux/macOS need sudo/root, otherwise the collection will be incomplete.</div>
-      <div class="cbr" style="margin-top:6px"><input type="checkbox" id="amem" checked><label for="amem">Capture RAM — needs Admin/root and produces a large file</label></div>
-      <div class="fr full" style="margin-top:8px"><div>
-        <label>Output folder (optional)</label>
-        <input type="text" id="aop" placeholder="Blank → ~/forensics_output/acquisition_&lt;os&gt;_&lt;time&gt;">
-      </div></div>
-      <div class="cbr" style="margin-top:14px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg3)"><input type="checkbox" id="awith" onchange="acqToggle()"><label for="awith"><b>With Analysis</b> — run the analysis + report right after collection</label></div>
-      <div class="fr full" id="acq-an" style="display:none;margin-top:10px"><div>
-        <label>Case Name</label>
-        <input type="text" id="acase" placeholder="e.g. HR_Server_Live  →  results ~/forensics_output/&lt;case-name&gt;/">
-      </div></div>
+  <!-- Acquisition panel -->
+  <div class="card" id="card-acq" style="display:none">
+    <div class="ch"><div class="ch-icon orange">📥</div>Acquisition</div>
+    <div class="cb">
+      <div class="os-grid" style="grid-template-columns:1fr 1fr;max-width:520px;margin-bottom:18px">
+        <div class="os-pill active" id="dev-net" onclick="setDev('net')">
+          <span class="icon">🌐</span>
+          <div class="name">Network Connected</div>
+          <div class="sub">Install tools → collect from this machine</div>
+        </div>
+        <div class="os-pill" id="dev-q" onclick="setDev('q')">
+          <span class="icon">🔒</span>
+          <div class="name">Quarantined Device</div>
+          <div class="sub">Build an offline USB kit</div>
+        </div>
+      </div>
+
+      <div id="acq-net">
+        <div class="al al-i" id="acq-note">Target OS above = the OS of <strong>this machine</strong>. Windows needs Administrator; Linux/macOS need sudo/root — otherwise the collection will be incomplete.</div>
+        <div class="cbr" style="margin-top:8px">
+          <input type="checkbox" id="amem" checked>
+          <label for="amem">Capture RAM — needs Admin/root and produces a large file</label>
+        </div>
+        <div class="fr full" style="margin-top:10px"><div>
+          <label>Output Folder (optional)</label>
+          <input type="text" id="aop" placeholder="Blank → ~/forensics_output/acquisition_&lt;os&gt;_&lt;time&gt;">
+        </div></div>
+        <div style="margin-top:12px;padding:14px 16px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-s)">
+          <div class="cbr"><input type="checkbox" id="awith" onchange="acqToggle()"><label for="awith"><strong>With Analysis</strong> — run the analysis + report right after collection</label></div>
+        </div>
+        <div class="fr full" id="acq-an" style="display:none;margin-top:10px"><div>
+          <label>Case Name</label>
+          <input type="text" id="acase" placeholder="e.g. HR_Server_Live  →  results ~/forensics_output/&lt;case-name&gt;/">
+        </div></div>
+      </div>
+
+      <div id="acq-q" style="display:none">
+        <div class="fr full"><div>
+          <label>Kit Folder Path</label>
+          <div style="display:flex;gap:8px">
+            <input type="text" id="qpath" placeholder="Blank → ~/forensics_output" style="flex:1">
+            <button class="btn btn-green btn-sm" onclick="buildKit()">⚙️ Build Kit</button>
+          </div>
+        </div></div>
+        <div class="al al-i" style="margin-top:12px">
+          📌 <strong>Note:</strong> Once processing finishes, <strong>copy this folder to a USB drive</strong> and run it on the quarantined system (Windows: <code style="color:var(--cyan)">RUN_ME.bat</code> · Linux/macOS: <code style="color:var(--cyan)">sudo ./run_me.sh</code>). The tools collect the data automatically — evidence is written to the <code style="color:var(--cyan)">output/</code> folder on the USB drive.
+        </div>
+        <details style="margin-top:10px">
+          <summary style="font-size:12px;color:var(--text3);cursor:pointer">CLI command to build the kit</summary>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+            <code id="kit-cmd" style="flex:1;padding:8px 12px;background:var(--bg1);border:1px solid var(--border);border-radius:var(--radius-xs);white-space:nowrap;overflow-x:auto;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--cyan)"></code>
+            <button class="btn btn-ghost btn-sm" onclick="copyKit()">📋 Copy</button>
+          </div>
+        </details>
+      </div>
     </div>
+  </div>
 
-    <div id="acq-q" style="display:none">
+  <!-- Evidence & Output -->
+  <div class="card" id="card-ev">
+    <div class="ch"><div class="ch-icon green">📂</div>Evidence &amp; Output</div>
+    <div class="cb">
       <div class="fr full"><div>
-        <label>Kit folder path (the script and tools will be created here)</label>
-        <div style="display:flex;gap:8px"><input type="text" id="qpath" placeholder="Blank → ~/forensics_output" style="flex:1"><button class="btn btn-g" style="padding:6px 16px" onclick="buildKit()">⚙️ Process</button></div>
+        <label><span id="ev-label">Evidence Folder Path</span> *</label>
+        <input type="text" id="ev" placeholder="/path/to/evidence/" onchange="chkPath()" onblur="chkPath()">
+        <div id="ev-warn" style="display:none;margin-top:8px;padding:12px 14px;border:1px solid rgba(245,158,11,0.3);border-radius:var(--radius-xs);background:rgba(245,158,11,0.06);font-size:12.5px;color:#fcd34d"></div>
+        <div class="hint" id="ev-hint">EVTX files, Registry hives, memory dumps — tool auto-discovers all</div>
       </div></div>
-      <div class="al al-i" style="margin-top:12px">📌 <b>Note:</b> Once processing finishes, <b>copy this folder to a USB drive and run it on the quarantined system</b> (Windows: <b>RUN_ME.bat</b> · Linux/macOS: <b>sudo ./run_me.sh</b>). The tools collect the data from that system by themselves. The evidence is written to the <code>output/</code> folder on the USB drive.</div>
-      <details style="margin-top:8px;font-size:12px;color:var(--dim)"><summary style="cursor:pointer">Command to build it from the CLI</summary>
-        <div style="display:flex;gap:8px;margin-top:6px;align-items:center"><code id="kit-cmd" style="flex:1;padding:8px 10px;background:#0d1117;border:1px solid var(--border);border-radius:6px;white-space:nowrap;overflow-x:auto;font-size:12px"></code><button class="btn btn-o" style="padding:5px 11px;font-size:12px" onclick="copyKit()">📋 Copy</button></div></details>
+      <div class="fr full" id="mem-row" style="display:none"><div>
+        <label>🧠 Memory Dump Path * <span style="font-weight:400;font-size:11px;color:var(--text3)">(folder or direct .raw/.dmp/.vmem file)</span></label>
+        <input type="text" id="mdp" placeholder="/path/to/memory.raw  or  /path/to/dumps/">
+        <div class="hint">Supported: .raw .dmp .vmem .mem .lime .bin (minimum 1 MB)</div>
+      </div></div>
+      <div class="fr full" id="mem-os-row" style="display:none"><div>
+        <label>🖥️ OS of the Dumped Machine</label>
+        <select id="mem-os">
+          <option value="windows">Windows (use windows.* plugins)</option>
+          <option value="linux">Linux (use linux.* plugins)</option>
+        </select>
+        <div class="hint">Volatility3 plugin set depends on the OS of the original machine</div>
+      </div></div>
+      <div class="fr">
+        <div>
+          <label>Case Name (optional)</label>
+          <input type="text" id="case" placeholder="e.g. Ransomware_HR_Server">
+          <div class="hint">Results saved in ~/forensics_output/&lt;case-name&gt;/</div>
+        </div>
+        <div>
+          <label>Output Folder (optional)</label>
+          <input type="text" id="op" placeholder="Blank → ~/forensics_output/&lt;case or job-id&gt;">
+        </div>
+      </div>
     </div>
-  </div></div>
+  </div>
 
-  <div class="card" id="card-ev"><div class="ch">📂 Evidence &amp; Output</div><div class="cb">
-    <div class="fr full"><div>
-      <label><span id="ev-label">Evidence Folder Path</span> *</label>
-      <input type="text" id="ev" placeholder="/path/to/evidence/" onchange="chkPath()" onblur="chkPath()">
-      <div id="ev-warn" style="display:none;margin-top:8px;padding:10px 12px;border:1px solid #d29922;border-radius:8px;background:#2d2308;font-size:12.5px"></div>
-      <div class="hint" id="ev-hint">EVTX files, Registry hives, memory dumps — tool auto-discovers</div>
-    </div></div>
-    <div class="fr full" id="mem-row" style="display:none"><div>
-      <label>🧠 Memory Dump Path * <span style="font-weight:400;font-size:12px;color:var(--dim)">(folder ya direct .raw/.dmp/.vmem file)</span></label>
-      <input type="text" id="mdp" placeholder="/path/to/memory.raw  or  /path/to/dumps/">
-      <div class="hint">Supported: .raw .dmp .vmem .mem .lime .bin (minimum 1 MB)</div>
-    </div></div>
-    <div class="fr full" id="mem-os-row" style="display:none"><div>
-      <label>🖥️ OS of the Dumped Machine</label>
-      <select id="mem-os" style="width:100%;padding:7px 10px;background:var(--s2);border:1px solid var(--br);border-radius:6px;color:var(--fg)">
-        <option value="windows">Windows (use windows.* plugins)</option>
-        <option value="linux">Linux (use linux.* plugins)</option>
-      </select>
-      <div class="hint">Volatility3 plugin set depends on the OS of the original machine</div>
-    </div></div>
-    <div class="fr full"><div>
-      <label>Case Name (optional)</label>
-      <input type="text" id="case" placeholder="e.g. Ransomware_HR_Server  →  results save in ~/forensics_output/&lt;case-name&gt;/">
-    </div></div>
-    <div class="fr full"><div>
-      <label>Output Folder (optional)</label>
-      <input type="text" id="op" placeholder="Leave blank → ~/forensics_output/&lt;case-name or job-id&gt;">
-    </div></div>
-  </div></div>
-
-  <div class="card" id="card-keys"><div class="ch">🔑 API Keys <span style="font-weight:400;font-size:12px;color:var(--dim);margin-left:8px">optional</span></div><div class="cb">
-    <div class="fr">
-      <div><label>VirusTotal Key</label><input type="password" id="vtk" placeholder="Leave blank to skip"></div>
-      <div><label>AbuseIPDB Key</label><input type="password" id="abk" placeholder="Leave blank to skip"></div>
+  <!-- API Keys -->
+  <div class="card" id="card-keys">
+    <div class="ch">
+      <div class="ch-icon cyan">🔑</div>API Keys
+      <span class="section-badge" style="margin-left:8px">optional</span>
     </div>
-  </div></div>
-
-  <div class="card" id="card-ai"><div class="ch">🧠 AI Provider <span style="font-weight:400;font-size:12px;color:var(--dim);margin-left:8px">optional - live review during analysis + correlation report at the end</span></div><div class="cb">
-    <div class="fr">
-      <div><label>AI Provider</label><select id="aip" onchange="aiChg()">
-        <option value="none">None (rule-based only)</option>
-        <option value="ollama">Ollama (local)</option>
-        <option value="anthropic">Anthropic / Claude</option>
-        <option value="gemini">Google Gemini</option>
-        <option value="auto">Auto-detect</option>
-      </select></div>
-      <div id="ai-key-wrap" style="display:none"><label id="ai-key-lbl">API Key</label><input type="password" id="aik" placeholder="API key"></div>
+    <div class="cb">
+      <div class="fr">
+        <div>
+          <label>VirusTotal API Key</label>
+          <input type="password" id="vtk" placeholder="Leave blank to skip">
+        </div>
+        <div>
+          <label>AbuseIPDB API Key</label>
+          <input type="password" id="abk" placeholder="Leave blank to skip">
+        </div>
+      </div>
     </div>
-  </div></div>
+  </div>
 
-  <div class="card" id="card-opts"><div class="ch">⚙️ Options</div><div class="cb">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 22px">
-      <div class="cbr"><input type="checkbox" id="sm"><label for="sm">Skip memory analysis</label></div>
+  <!-- AI Provider -->
+  <div class="card" id="card-ai">
+    <div class="ch">
+      <div class="ch-icon purple">🧠</div>AI Provider
+      <span class="section-badge" style="margin-left:8px">optional — live review &amp; correlation report</span>
     </div>
-  </div></div>
+    <div class="cb">
+      <div class="fr">
+        <div>
+          <label>AI Provider</label>
+          <select id="aip" onchange="aiChg()">
+            <option value="none">None (rule-based only)</option>
+            <option value="ollama">Ollama (local)</option>
+            <option value="anthropic">Anthropic / Claude</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="auto">Auto-detect</option>
+          </select>
+        </div>
+        <div id="ai-key-wrap" style="display:none">
+          <label id="ai-key-lbl">API Key</label>
+          <input type="password" id="aik" placeholder="API key">
+        </div>
+      </div>
+    </div>
+  </div>
 
+  <!-- Options -->
+  <div class="card" id="card-opts">
+    <div class="ch"><div class="ch-icon indigo">⚙️</div>Options</div>
+    <div class="cb">
+      <div class="cbr">
+        <input type="checkbox" id="sm">
+        <label for="sm">Skip memory analysis</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action buttons -->
   <div class="btn-row" id="acq-run-row" style="display:none">
-    <button class="btn btn-g" id="acqbtn" onclick="startAcq()">📥 Start Acquisition</button>
-    <button class="btn btn-o" onclick="sw('monitor',document.querySelectorAll('.tab')[1])">📊 Monitor</button>
+    <button class="btn btn-green" id="acqbtn" onclick="startAcq()">📥 Start Acquisition</button>
+    <button class="btn btn-ghost" onclick="sw('monitor',document.querySelectorAll('.tab')[1])">📡 Monitor</button>
   </div>
   <div class="btn-row" id="run-row">
-    <button class="btn btn-g" id="runbtn" onclick="startJob()">🚀 Start Analysis</button>
-    <button class="btn btn-o" onclick="sw('monitor',document.querySelectorAll('.tab')[1])">📊 Monitor</button>
+    <button class="btn btn-primary" id="runbtn" onclick="startJob()">🚀 Start Analysis</button>
+    <button class="btn btn-ghost" onclick="sw('monitor',document.querySelectorAll('.tab')[1])">📡 Monitor</button>
   </div>
-</div>
 
-<!-- MONITOR -->
+</div><!-- /configure -->
+
+<!-- ═══════════ TAB: MONITOR ══════════════════ -->
 <div id="tp-monitor" class="tp">
   <div class="card">
-    <div class="ch">📡 Live Log
-      <div style="margin-left:auto;display:flex;gap:8px">
-        <span id="mbadge" class="badge bi"><span class="pulse" style="display:none"></span><span>Idle</span></span>
-        <button class="btn btn-o" id="stopbtn" style="padding:4px 11px;font-size:12px;display:none;color:#f85149;border-color:#f85149" onclick="stopJob(curJob)">⛔ Stop</button>
-        <button class="btn btn-o" style="padding:4px 11px;font-size:12px" onclick="document.getElementById('log').innerHTML='';lastLen=0">Clear</button>
-        <button class="btn btn-o" style="padding:4px 11px;font-size:12px" onclick="document.getElementById('log').scrollTop=9e9">↓</button>
+    <div class="ch">
+      <div class="ch-icon blue">📡</div>Live Log
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+        <span id="mbadge" class="badge bi">
+          <span class="pulse" style="display:none"></span>
+          <span>Idle</span>
+        </span>
+        <button class="btn btn-danger btn-sm" id="stopbtn" style="display:none" onclick="stopJob(curJob)">⛔ Stop</button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('log').innerHTML='';lastLen=0">Clear</button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('log').scrollTop=9e9">↓ Bottom</button>
       </div>
     </div>
     <div class="cb">
@@ -14165,84 +14681,104 @@ td{padding:8px 11px;border-bottom:1px solid var(--border);word-break:break-all}
   </div>
 </div>
 
-<!-- REGISTRY -->
+<!-- ═══════════ TAB: REGISTRY ═════════════════ -->
 <div id="tp-registry" class="tp">
-  <div class="card"><div class="ch">🗝️ Registry Hive Analyzer</div><div class="cb">
-    <div class="al al-i" style="margin-bottom:14px">Enter a folder or hive file path - NTUSER.DAT, SAM, SYSTEM, SOFTWARE and SECURITY are parsed automatically.</div>
-    <div class="fr">
-      <div>
-        <label>Hive File ya Folder Path</label>
-        <input type="text" id="rp" placeholder="/evidence/C/Windows/System32/config/  ya  /evidence/NTUSER.DAT">
+  <div class="card">
+    <div class="ch"><div class="ch-icon cyan">🗝️</div>Registry Hive Analyzer</div>
+    <div class="cb">
+      <div class="al al-i" style="margin-bottom:16px">Enter a folder or hive file path — NTUSER.DAT, SAM, SYSTEM, SOFTWARE and SECURITY are parsed automatically.</div>
+      <div class="fr">
+        <div>
+          <label>Hive File or Folder Path</label>
+          <input type="text" id="rp" placeholder="/evidence/C/Windows/System32/config/  or  /evidence/NTUSER.DAT">
+        </div>
+        <div style="display:flex;align-items:flex-end">
+          <button class="btn btn-blue" id="regbtn" onclick="runReg()">🔍 Analyze Registry</button>
+        </div>
       </div>
-      <div style="display:flex;align-items:flex-end">
-        <button class="btn btn-b" id="regbtn" onclick="runReg()">🔍 Analyze Registry</button>
-      </div>
-    </div>
-    <div style="margin-top:12px">
+      <hr>
       <div class="stit">Common Hive Locations (Windows)</div>
       <div class="hg">
-        <div class="hb"><div class="hl">System Hives</div>
+        <div class="hb">
+          <div class="hl">System Hives</div>
           <code>C:\Windows\System32\config\SAM</code>
           <code>C:\Windows\System32\config\SYSTEM</code>
           <code>C:\Windows\System32\config\SOFTWARE</code>
           <code>C:\Windows\System32\config\SECURITY</code>
         </div>
-        <div class="hb"><div class="hl">User Hives</div>
+        <div class="hb">
+          <div class="hl">User Hives</div>
           <code>C:\Users\&lt;user&gt;\NTUSER.DAT</code>
           <code>C:\Users\&lt;user&gt;\AppData\Local\Microsoft\Windows\UsrClass.dat</code>
         </div>
       </div>
     </div>
-  </div></div>
+  </div>
 
-  <div id="rload" style="display:none;text-align:center;padding:36px;color:var(--dim)"><div style="font-size:30px;margin-bottom:10px">⏳</div><div>Parsing registry hives...</div></div>
+  <div id="rload" style="display:none;text-align:center;padding:48px;color:var(--text3)">
+    <div style="font-size:36px;margin-bottom:12px">⏳</div>
+    <div style="font-weight:500">Parsing registry hives…</div>
+  </div>
   <div id="rerr" class="al al-e" style="display:none"></div>
 
   <div id="rres" style="display:none">
     <div class="sg" id="rsg2"></div>
     <div style="display:flex;gap:8px;margin-bottom:14px;align-items:center;flex-wrap:wrap">
-      <span style="font-size:12px;color:var(--dim)">Filter:</span>
-      <button class="btn btn-o" style="padding:4px 12px;font-size:12px" onclick="fr2('ALL')">All</button>
-      <button class="btn btn-o" style="padding:4px 12px;font-size:12px;border-color:#f85149;color:#f85149" onclick="fr2('CRITICAL')">🔴 Critical</button>
-      <button class="btn btn-o" style="padding:4px 12px;font-size:12px;border-color:#f97316;color:#f97316" onclick="fr2('HIGH')">🟠 High</button>
-      <button class="btn btn-o" style="padding:4px 12px;font-size:12px;border-color:#e3b341;color:#e3b341" onclick="fr2('MEDIUM')">🟡 Medium</button>
-      <input type="text" id="rs" placeholder="Key / value search…" oninput="fr2()" style="margin-left:auto;width:200px;padding:4px 9px;font-size:12px">
+      <span class="stit" style="margin:0">Filter:</span>
+      <button class="btn btn-ghost btn-sm" onclick="fr2('ALL')">All</button>
+      <button class="btn btn-sm" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);color:#f87171" onclick="fr2('CRITICAL')">🔴 Critical</button>
+      <button class="btn btn-sm" style="background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);color:#fb923c" onclick="fr2('HIGH')">🟠 High</button>
+      <button class="btn btn-sm" style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);color:#fbbf24" onclick="fr2('MEDIUM')">🟡 Medium</button>
+      <input type="text" id="rs" placeholder="Search key / value…" oninput="fr2()" style="margin-left:auto;width:220px;padding:7px 12px;font-size:12px">
     </div>
     <div class="card">
-      <div class="ch">🚨 Forensic Findings</div>
-      <div style="overflow-x:auto">
-        <table><thead><tr>
-          <th>Severity</th><th>Hive</th><th>Registry Key</th>
-          <th>Value Name</th><th>Value Data</th><th>Last Written</th>
-        </tr></thead><tbody id="rtb"></tbody></table>
+      <div class="ch"><div class="ch-icon red">🚨</div>Forensic Findings</div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th>Severity</th><th>Hive</th><th>Registry Key</th>
+            <th>Value Name</th><th>Value Data</th><th>Last Written</th>
+          </tr></thead>
+          <tbody id="rtb"></tbody>
+        </table>
       </div>
     </div>
     <div class="btn-row" style="margin-top:14px">
-      <button class="btn btn-b" onclick="dlReg('json')">⬇ JSON</button>
-      <button class="btn btn-g" onclick="dlReg('csv')">⬇ CSV</button>
+      <button class="btn btn-blue btn-sm" onclick="dlReg('json')">⬇ JSON</button>
+      <button class="btn btn-green btn-sm" onclick="dlReg('csv')">⬇ CSV</button>
     </div>
   </div>
 </div>
 
-<!-- REPORTING -->
+<!-- ═══════════ TAB: REPORTING ════════════════ -->
 <div id="tp-reporting" class="tp">
-  <style>
-    input[type=datetime-local]{width:100%;padding:7px 9px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;color-scheme:dark}
-    .rjob{border:1px solid var(--border);border-radius:9px;padding:14px 16px;margin-bottom:14px;background:var(--bg3)}
-    .rchip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px dashed var(--border);font-size:12.5px}
-  </style>
-  <div class="card"><div class="ch">📊 Reporting Dashboard <span style="font-weight:400;font-size:12px;color:var(--dim);margin-left:8px">completed tasks - pick a time window and press Analyze</span></div><div class="cb" id="replist">
-    <div class="al al-i">No completed tasks yet. A task appears here as soon as its analysis finishes.</div>
-  </div></div>
-  <div class="card" id="repview" style="display:none"><div class="ch"><span id="repview-title">Dashboard</span><span style="flex:1"></span><button class="btn btn-o" style="padding:4px 11px;font-size:12px" onclick="document.getElementById('repview').style.display='none'">✕ Close</button></div>
-    <div style="padding:0"><iframe id="repframe" style="width:100%;height:80vh;border:0;background:#0d1117"></iframe></div></div>
+  <div class="card">
+    <div class="ch">
+      <div class="ch-icon indigo">📊</div>Reporting Dashboard
+      <span class="section-badge" style="margin-left:8px">completed tasks — pick a time window &amp; press Analyze</span>
+    </div>
+    <div class="cb" id="replist">
+      <div class="al al-i">No completed tasks yet. A task appears here as soon as its analysis finishes.</div>
+    </div>
+  </div>
+  <div class="card" id="repview" style="display:none">
+    <div class="ch">
+      <span id="repview-title">Dashboard</span>
+      <span style="flex:1"></span>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('repview').style.display='none'">✕ Close</button>
+    </div>
+    <div style="padding:0"><iframe id="repframe" style="width:100%;height:80vh;border:0;background:var(--bg1)"></iframe></div>
+  </div>
 </div>
 
-<!-- JOBS -->
+<!-- ═══════════ TAB: JOBS ═════════════════════ -->
 <div id="tp-jobs" class="tp">
-  <div class="card"><div class="ch">📋 Running Tasks</div><div class="cb" id="jlist">
-    <div class="al al-i">No running tasks. Completed tasks are in the Reporting tab.</div>
-  </div></div>
+  <div class="card">
+    <div class="ch"><div class="ch-icon blue">📋</div>Running Tasks</div>
+    <div class="cb" id="jlist">
+      <div class="al al-i">No running tasks. Completed tasks are in the Reporting tab.</div>
+    </div>
+  </div>
 </div>
 
 </div><!-- /wrap -->
@@ -14278,14 +14814,12 @@ function selOS(os,el){
   document.querySelectorAll('.os-pill').forEach(p=>p.classList.remove('active'));
   el.classList.add('active'); curOS=os;
   const isMem = os==='memory';
-  document.getElementById('ev-label').textContent = isMem ? 'Memory Dump Path (folder ya direct .raw/.dmp/.vmem file)' : 'Evidence Folder Path';
+  document.getElementById('ev-label').textContent = isMem ? 'Memory Dump Path (folder or direct .raw/.dmp/.vmem file)' : 'Evidence Folder Path';
   document.getElementById('mem-row').style.display    = 'none';
   document.getElementById('mem-os-row').style.display = isMem?'':'none';
   document.getElementById('ev-hint').textContent = isMem
     ? 'Supported: .raw .dmp .vmem .mem .lime .bin (minimum 1 MB)'
-    : 'EVTX files, Registry hives, memory dumps — tool auto-discovers';
-  const evLabel = document.querySelector('label[for="ev"],#tp-configure label');
-  // update placeholder
+    : 'EVTX files, Registry hives, memory dumps — tool auto-discovers all';
   document.getElementById('ev').placeholder = isMem
     ? '/path/to/memory.raw  or  /path/to/dumps/'
     : '/path/to/evidence/';
@@ -14300,13 +14834,14 @@ async function chkPath(){
 }
 function showPerm(d){
   const box=document.getElementById('ev-warn');
-  if(!d.exists){box.style.display='';box.style.borderColor='#f85149';box.style.background='#2d1214';box.innerHTML='⚠ Path not found.';return;}
+  if(!d.exists){box.style.display='';box.innerHTML='⚠ Path not found.';return;}
   if(!d.unreadable){box.style.display='none';return;}
-  box.style.display='';box.style.borderColor='#d29922';box.style.background='#2d2308';
-  box.innerHTML='⚠ <b>'+d.unreadable+' file/folder(s) cannot be read by this user</b> (e.g. '+escH((d.examples||[]).join(', '))+'). They would be skipped by the analysis.<br>'
-   +'Fix: start the tool with <b>sudo / Administrator</b>, or run this once:<br><code id="fix-cmd" style="display:block;margin:6px 0;padding:6px 8px;background:#0d1117;border-radius:6px;white-space:pre-wrap;word-break:break-all">'+escH(d.fix_cmd||'')+'</code>'
-   +'<button class="btn btn-o" style="padding:4px 11px;font-size:12px" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById(\'fix-cmd\').textContent)">📋 Copy</button> '
-   +'<button class="btn btn-b" style="padding:4px 11px;font-size:12px" onclick="fixPerm()">🔧 Try auto-fix</button> <span style="color:var(--dim)">(auto-fix works when the tool runs as root or sudo is passwordless)</span>';
+  box.style.display='';
+  box.innerHTML='⚠ <strong>'+d.unreadable+' file/folder(s) cannot be read by this user</strong> (e.g. '+escH((d.examples||[]).join(', '))+'). They would be skipped by the analysis.<br>'
+   +'Fix: start the tool with <strong>sudo / Administrator</strong>, or run this once:<br>'
+   +'<code id="fix-cmd" style="display:block;margin:7px 0;padding:8px 10px;background:var(--bg1);border:1px solid var(--border);border-radius:var(--radius-xs);white-space:pre-wrap;word-break:break-all;font-family:\'JetBrains Mono\',monospace;font-size:11px">'+escH(d.fix_cmd||'')+'</code>'
+   +'<button class="btn btn-ghost btn-sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById(\'fix-cmd\').textContent)">📋 Copy</button> '
+   +'<button class="btn btn-blue btn-sm" onclick="fixPerm()">🔧 Auto-fix</button> <span style="color:var(--text3)">(works when the tool runs as root or sudo is passwordless)</span>';
 }
 async function fixPerm(){
   const v=document.getElementById('ev').value.trim();
@@ -14364,7 +14899,7 @@ async function setMode(m){
       const want=(si.os==='linux'&&curOS==='kali')?'kali':si.os;
       const pill=[...document.querySelectorAll('#osg .os-pill')].find(p=>(p.getAttribute('onclick')||'').includes("'"+want+"'"));
       if(pill) selOS(want, pill);
-      document.getElementById('acq-note').innerHTML='This machine: <b>'+si.system+'</b> ('+(si.admin?'admin/root ✔':'not admin/root - collection may be incomplete')+'). Acquisition only works for the OS of this machine.';
+      document.getElementById('acq-note').innerHTML='This machine: <strong>'+si.system+'</strong> ('+(si.admin?'admin/root ✔':'not admin/root — collection may be incomplete')+'). Acquisition only works for the OS of this machine.';
     } else if(curOS==='memory'){
       const pill=[...document.querySelectorAll('#osg .os-pill')].find(p=>(p.getAttribute('onclick')||'').includes("'windows'")); if(pill) selOS('windows',pill);
     }
@@ -14399,7 +14934,7 @@ async function startJob(){
   const ev=document.getElementById('ev').value.trim();
   const isMem = curOS==='memory';
   if(!ev){alert(isMem ? 'Memory dump path is required.' : 'Evidence path is required.');return;}
-  const mdp = ev;   // Memory Only: the evidence path is the memory dump path
+  const mdp = ev;
   const _p=document.getElementById('aip').value;
   if((_p==='anthropic'||_p==='gemini') && !document.getElementById('aik').value.trim()){alert('Enter the API key for this provider.');return;}
   document.getElementById('runbtn').disabled=true; lastLen=0;
@@ -14476,7 +15011,7 @@ function presetChg(id){
 }
 function repCard(j){
   const bs='padding:6px 14px;font-size:12px';
-  const rng=(j.range&&j.range.min)?('Evidence time range: <b>'+j.range.min+'</b> → <b>'+j.range.max+'</b> · '+j.range.n+' timestamped events'):'No timestamps in this evidence (memory state) — whole-evidence analysis only';
+  const rng=(j.range&&j.range.min)?('Evidence time range: <strong>'+j.range.min+'</strong> → <strong>'+j.range.max+'</strong> · '+j.range.n+' timestamped events'):'No timestamps in this evidence (memory state) — whole-evidence analysis only';
   const pre=j.presets||[];
   const opts=pre.map((p,i)=>'<option value="'+i+'" data-f="'+p.from+'" data-t="'+p.to+'">'+escH(p.label)+'</option>').join('');
   const f0=pre[0]||{from:'',to:''};
@@ -14484,21 +15019,21 @@ function repCard(j){
     +'<div><label>Quick select</label><select id="rp-'+j.id+'" onchange="presetChg(\''+j.id+'\')">'+opts+'</select></div>'
     +'<div><label>From</label><input type="datetime-local" id="rf-'+j.id+'" value="'+f0.from+'"></div>'
     +'<div><label>To</label><input type="datetime-local" id="rt-'+j.id+'" value="'+f0.to+'"></div>'
-    +'<div><button class="btn btn-g" style="'+bs+'" onclick="analyzeJob(\''+j.id+'\')">🔍 Analyze</button></div></div>')
-    :('<div style="margin:12px 0 6px"><button class="btn btn-g" style="'+bs+'" onclick="analyzeJob(\''+j.id+'\')">🔍 Analyze whole evidence</button></div>');
-  const engine=j.ai_available?'<span class="badge bd">🧠 analyst review ON</span>':'<span class="badge bi" title="No AI Provider was selected in Configure">rule-based only</span>';
+    +'<div><button class="btn btn-primary" style="'+bs+'" onclick="analyzeJob(\''+j.id+'\')">🔍 Analyze</button></div></div>')
+    :('<div style="margin:12px 0 6px"><button class="btn btn-primary" style="'+bs+'" onclick="analyzeJob(\''+j.id+'\')">🔍 Analyze whole evidence</button></div>');
+  const engine=j.ai_available?'<span class="badge bd">🧠 AI review ON</span>':'<span class="badge bi" title="No AI Provider selected">rule-based only</span>';
   const chips=(j.analyses||[]).map(a=>{
     const st=a.state==='running'?'<span class="badge br">⏳ running…</span>':a.state==='error'?'<span class="badge be" title="'+escH(a.error)+'">error</span>':'<span class="badge bd">ready</span>';
-    const kp=a.kpis?(' · risk <b>'+a.kpis.risk+'</b> · '+a.kpis.critical+' crit / '+a.kpis.high+' high'):'';
-    const btn=a.state==='done'?('<button class="btn btn-b" style="'+bs+'" onclick="viewAnalysis(\''+j.id+'\',\''+a.id+'\')">👁 Dashboard</button>'
-      +'<button class="btn btn-o" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'docx\')">⬇ DOCX</button>'
-      +'<button class="btn btn-o" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'pdf\')">⬇ PDF</button>'
-      +'<button class="btn btn-o" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'dashboard\')">⬇ HTML</button>'):'';
-    return '<div class="rchip"><div style="flex:1;min-width:260px"><b>'+escH(a.label||a.id)+'</b> '+st+kp+(a.ai?' · 🧠 analyst review':' · rule-based')+'</div>'+btn+'</div>';
+    const kp=a.kpis?(' · risk <strong>'+a.kpis.risk+'</strong> · '+a.kpis.critical+' crit / '+a.kpis.high+' high'):'';
+    const btn=a.state==='done'?('<button class="btn btn-blue" style="'+bs+'" onclick="viewAnalysis(\''+j.id+'\',\''+a.id+'\')">👁 Dashboard</button>'
+      +'<button class="btn btn-ghost" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'docx\')">⬇ DOCX</button>'
+      +'<button class="btn btn-ghost" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'pdf\')">⬇ PDF</button>'
+      +'<button class="btn btn-ghost" style="'+bs+'" onclick="dlA(\''+j.id+'\',\''+a.id+'\',\'dashboard\')">⬇ HTML</button>'):'';
+    return '<div class="rchip"><div style="flex:1;min-width:260px"><strong>'+escH(a.label||a.id)+'</strong> '+st+kp+(a.ai?' · 🧠 AI review':' · rule-based')+'</div>'+btn+'</div>';
   }).join('');
   return '<div class="rjob"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
     +'<div style="font-size:14px;font-weight:700;flex:1;min-width:240px">'+(j.case?('📁 '+escH(j.case)+' · '):'')+j.os_type.toUpperCase()+(j.host?(' · 🖥 '+escH(j.host)):'')+'</div>'+engine+'</div>'
-    +'<div style="font-size:11.5px;color:var(--dim);margin-top:3px">'+escH(j.evidence)+' · finished '+escH(j.finished||j.started)+(j.output_dir?(' · 💾 '+escH(j.output_dir)):'')+'</div>'
+    +'<div style="font-size:11.5px;color:var(--text3);margin-top:3px">'+escH(j.evidence)+' · finished '+escH(j.finished||j.started)+(j.output_dir?(' · 💾 '+escH(j.output_dir)):'')+'</div>'
     +'<div style="font-size:12px;margin-top:8px">'+rng+'</div>'+picker+'<div style="margin-top:6px">'+chips+'</div></div>';
 }
 async function loadReporting(force){
@@ -14531,33 +15066,36 @@ async function loadJobs(){
   const el=document.getElementById('jlist');
   if(!d.jobs.length){el.innerHTML='<div class="al al-i">No running tasks. Completed tasks are in the Reporting tab.</div>';return;}
   el.innerHTML=d.jobs.map(j=>{
-    const sm=j.summary||{}; const bs='padding:4px 11px;font-size:12px';
+    const sm=j.summary||{}; const bs='padding:5px 13px;font-size:12px';
     let act='';
     if(j.status==='running'||j.status==='pending')
-      act+=`<button class="btn btn-o" style="${bs};color:#f85149;border-color:#f85149" onclick="stopJob('${j.id}')">⛔ Stop</button>`;
+      act+=`<button class="btn btn-danger btn-sm" onclick="stopJob('${j.id}')">⛔ Stop</button>`;
     if(j.status==='done' && j.kind==='acquisition' && j.next_job){
       act+=`<span class="badge bd">→ analysis started (Reporting tab)</span>`;
     } else if(j.status==='done' && j.kind==='acquisition'){
-      act+=`<button class="btn btn-g" style="${bs}" onclick="useEvidence('${String(j.evidence).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}','${j.os_type}')">🔍 Analyze this evidence</button>`;
+      act+=`<button class="btn btn-primary btn-sm" onclick="useEvidence('${String(j.evidence).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}','${j.os_type}')">🔍 Analyze this evidence</button>`;
     } else if(j.status==='done'){
-      if(j.report_state==='generating') act+=`<span class="badge br">⏳ Building report...</span>`;
+      if(j.report_state==='generating') act+=`<span class="badge br">⏳ Building report…</span>`;
       else if(j.report_state==='ready'){
-        if(j.has_docx) act+=`<button class="btn btn-b" style="${bs}" onclick="dl('${j.id}','docx')">⬇ DOCX</button>`;
-        if(j.has_pdf)  act+=`<button class="btn btn-g" style="${bs}" onclick="dl('${j.id}','pdf')">⬇ PDF</button>`;
-        act+=`<button class="btn btn-o" style="${bs}" onclick="genReport('${j.id}')">🔄 Regenerate</button>`;
+        if(j.has_docx) act+=`<button class="btn btn-blue btn-sm" onclick="dl('${j.id}','docx')">⬇ DOCX</button>`;
+        if(j.has_pdf)  act+=`<button class="btn btn-green btn-sm" onclick="dl('${j.id}','pdf')">⬇ PDF</button>`;
+        act+=`<button class="btn btn-ghost btn-sm" onclick="genReport('${j.id}')">🔄 Regenerate</button>`;
       } else
-        act+=`<button class="btn btn-g" style="${bs}" onclick="genReport('${j.id}')">📄 Generate Report</button>`;
-      act+=`<button class="btn btn-o" style="${bs}" onclick="dl('${j.id}','html')">🌐 Dashboard</button>`;
-      act+=`<button class="btn btn-o" style="${bs}" onclick="dl('${j.id}','json')">📦 JSON</button>`;
+        act+=`<button class="btn btn-green btn-sm" onclick="genReport('${j.id}')">📄 Generate Report</button>`;
+      act+=`<button class="btn btn-ghost btn-sm" onclick="dl('${j.id}','html')">🌐 Dashboard</button>`;
+      act+=`<button class="btn btn-ghost btn-sm" onclick="dl('${j.id}','json')">📦 JSON</button>`;
     }
-    const err=j.report_state==='error'?`<div style="font-size:11px;color:#f85149">Report error: ${j.report_error}</div>`:'';
-    const stats=j.status==='done'?` · 🔴 ${sm.critical||0} · 🟠 ${sm.high||0}`:'';
-    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap">
+    const err=j.report_state==='error'?`<div style="font-size:11px;color:var(--red);margin-top:4px">Report error: ${j.report_error}</div>`:'';
+    const stats=j.status==='done'?` · <span style="color:var(--red)">🔴 ${sm.critical||0}</span> · <span style="color:var(--orange)">🟠 ${sm.high||0}</span>`:'';
+    return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);flex-wrap:wrap">
       <span class="badge ${j.status==='done'?'bd':(j.status==='error'||j.status==='stopped')?'be':'br'}">${j.status}</span>
-      <div style="flex:1;min-width:220px"><div style="font-size:13px;font-weight:600">${j.kind==='acquisition'?'📥 ACQUISITION · ':j.kind==='kit'?'🔒 OFFLINE KIT · ':''}${j.case?('📁 '+j.case+' · '):''}${j.os_type.toUpperCase()}${j.evidence?(' — '+j.evidence):''}</div>
-      <div style="font-size:11px;color:var(--dim)">${j.started}${stats}${j.output_dir?(' · 💾 '+j.output_dir):''}</div>${err}</div>
+      <div style="flex:1;min-width:220px">
+        <div style="font-size:13px;font-weight:600">${j.kind==='acquisition'?'📥 ACQUISITION · ':j.kind==='kit'?'🔒 OFFLINE KIT · ':''}${j.case?('📁 '+j.case+' · '):''}${j.os_type.toUpperCase()}${j.evidence?(' — '+j.evidence):''}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:2px">${j.started}${stats}${j.output_dir?(' · 💾 '+j.output_dir):''}</div>${err}
+      </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${act}</div>
-    </div>`;}).join('');
+    </div>`;
+  }).join('');
 }
 async function stopJob(id){
   if(!id||!confirm('Stop this job?'))return;
@@ -14571,7 +15109,7 @@ async function stopJob(id){
 // ── Registry ─────────────────────────────────────────────────────────
 async function runReg(){
   const path=document.getElementById('rp').value.trim();
-  if(!path){alert('Path do.');return;}
+  if(!path){alert('Please enter a path.');return;}
   document.getElementById('rres').style.display='none';
   document.getElementById('rerr').style.display='none';
   document.getElementById('rload').style.display='';
@@ -14602,20 +15140,20 @@ function renderReg(d){
     <div class="sb"><div class="n">${tm}</div><div class="l">Medium</div></div>
     <div class="sb blu"><div class="n">${tv.toLocaleString()}</div><div class="l">Values</div></div>
     <div class="sb"><div class="n">${hives.length}</div><div class="l">Hives</div></div>
-    <div class="sb"><div class="n">${(d.external_ips||[]).length}</div><div class="l">Ext. IPs</div></div>`;
+    <div class="sb pur"><div class="n">${(d.external_ips||[]).length}</div><div class="l">Ext. IPs</div></div>`;
   renderRegTbl(regFindings);
 }
-const SC={'CRITICAL':'#f85149','HIGH':'#f97316','MEDIUM':'#e3b341','INFO':'#8b949e'};
+const SC={'CRITICAL':'var(--red)','HIGH':'var(--orange)','MEDIUM':'var(--yellow)','INFO':'var(--text3)'};
 function renderRegTbl(rows){
   const tb=document.getElementById('rtb');
-  if(!rows.length){tb.innerHTML='<tr><td colspan="6" style="padding:18px;text-align:center;color:var(--dim)">No findings - the hive looks clean.</td></tr>';return;}
+  if(!rows.length){tb.innerHTML='<tr><td colspan="6" style="padding:24px;text-align:center;color:var(--text3)">✅ No findings — the hive looks clean.</td></tr>';return;}
   tb.innerHTML=rows.map(f=>`<tr>
-    <td><span style="color:${SC[f.severity]||'#8b949e'};font-weight:700;font-size:11px">${f.severity}</span></td>
-    <td style="font-family:monospace;color:#79c0ff;font-size:11px">${h(f.hive||'')}</td>
-    <td style="font-family:monospace;font-size:11px;max-width:260px">${h(f.key||'')}</td>
-    <td style="font-family:monospace;font-size:11px">${h(f.name||'')}</td>
-    <td style="font-size:11px;max-width:280px;color:${f.pattern?'#f85149':'inherit'}">${h(f.data||'')}${f.pattern?` <span style="background:rgba(248,81,73,.15);border-radius:3px;padding:1px 5px;font-size:10px">${f.pattern}</span>`:''}</td>
-    <td style="font-size:10px;color:var(--dim);white-space:nowrap">${f.last_written||''}</td>
+    <td><span style="color:${SC[f.severity]||'var(--text3)'};font-weight:700;font-size:11px;text-transform:uppercase">${f.severity}</span></td>
+    <td style="font-family:'JetBrains Mono',monospace;color:var(--cyan);font-size:11px">${h(f.hive||'')}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:11px;max-width:260px">${h(f.key||'')}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:11px">${h(f.name||'')}</td>
+    <td style="font-size:11px;max-width:280px;color:${f.pattern?'var(--red)':'inherit'}">${h(f.data||'')}${f.pattern?` <span style="background:rgba(239,68,68,0.15);border-radius:4px;padding:1px 6px;font-size:10px">${f.pattern}</span>`:''}</td>
+    <td style="font-size:10px;color:var(--text3);white-space:nowrap">${f.last_written||''}</td>
   </tr>`).join('');
 }
 function h(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -14641,6 +15179,13 @@ function dlReg(fmt){
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
+
+try:                                   # universal engine page (/universal) + local-only request guard
+    import universal_web
+except ImportError:                    # single-file copy inside an offline kit: no GUI is used there
+    universal_web = None
+if universal_web and request is not None:
+    universal_web.register(app)
 
 
 @app.route('/')
@@ -14996,6 +15541,8 @@ if __name__ == '__main__':
         kit_cli(sys.argv[1:]); sys.exit(0)
     if '--cli' in sys.argv:          # terminal launcher: Forensics + Acquisition menu
         main(); sys.exit(0)
+    if universal_web is None:
+        sys.exit("universal_web.py is missing. Download the whole repository, not only this file.")
     port = int(os.environ.get('PORT', 5000))
     print(f"""
 ╔══════════════════════════════════════════════════════════════════╗

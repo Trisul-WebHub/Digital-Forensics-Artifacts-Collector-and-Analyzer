@@ -1,0 +1,9 @@
+flask
+python-docx
+reportlab
+requests
+tqdm
+evtx
+python-evtx
+python-registry
+volatility3
