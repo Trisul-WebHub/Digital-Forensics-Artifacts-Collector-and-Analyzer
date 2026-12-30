@@ -3,6 +3,10 @@
 Collects evidence, analyses it and writes the report for **Windows, Linux, macOS, VMware ESXi and BSD**.
 Use it only on systems you are authorised to examine.
 
+![Demo report made from synthetic data: likely entry point, timeline summary and flagged indicators](docs/demo_report.png)
+
+*Demo report made from synthetic data.*
+
 ## Two ways to analyse
 
 | | Main tool (web GUI) | Universal engine |
