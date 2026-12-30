@@ -6514,10 +6514,10 @@ def cor_cmd_suspicious(prof, text):
     t = text or ""
     if prof["os"] == "windows":
         return cor_reg_suspicious(t)
-    for pat, nm in SUSP_CMDS:
+    for pat, nm in SUSP_CMDS_STRONG:
         if pat.search(t): return f"suspicious command pattern: {nm}"
     if prof["bad"].search(t): return "references known attacker tool"
-    if re.search(r"(?:^|[\s;|&=\"'])(?:/tmp|/var/tmp|/dev/shm|/run/shm|/Users/Shared|/private/tmp)/", t): return "runs from world-writable location"
+    if lin_line_runs_from_temp(t): return "runs from world-writable location"
     if re.search(r"(?:curl|wget)[^|;\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh", t, re.I): return "download piped to shell"
     if re.search(r"osascript[^\n]*(?:do shell script|curl)", t, re.I): return "osascript downloads/executes"
     return ""
@@ -6827,7 +6827,7 @@ def cor_memory_indicators(m, prof=None):
         fa = c["faddr"]
         if fa and fa not in ("*", "-", "0.0.0.0", "::", "") and not epr_is_private_ip(fa) and not fa.startswith(("127.", "::1")):
             ext_by_pid[c["pid"]].append(c)
-    cmd_pats = [p for p, _ in epr_MAL_PATTERNS] if win else [p for p, _ in SUSP_CMDS]
+    cmd_pats = [p for p, _ in epr_MAL_PATTERNS] if win else [p for p, _ in SUSP_CMDS_STRONG]
     for pid, p in procs.items():
         name = (p["name"] or cor__base(p["path"])).lower()
         reasons, score, toks = [], 0, set()
@@ -7530,7 +7530,7 @@ rpt_EXPLAIN = [  # (regex, short title, why it matters, recommended action)
     (re.compile(r"EID\s*7045|New Service", re.I), "New service installed", "Malware and remote-exec tools commonly install services (T1543.003).", "Verify each service binary path/signature; remove unknown ones."),
     (re.compile(r"EID\s*4104|Script Block|PowerShell", re.I), "PowerShell script-block activity", "Encoded/obfuscated PowerShell is used for download cradles and in-memory payloads (T1059.001).", "Decode the script blocks and extract URLs/IPs/files."),
     (re.compile(r"MEMORY_INJECT|malfind|injection", re.I), "Code injection indicator in memory", "RWX/injected regions can mean process injection (frequent false positives in browsers/.NET).", "Dump and inspect the regions only for processes that are also suspicious for other reasons."),
-    (re.compile(r"MEMORY_CMDLI|cmdline in memory|Malicious cmd", re.I), "Malicious command line in memory", "A live process was started with a command line matching attacker tradecraft.", "Identify the parent chain and the account that started it."),
+    (re.compile(r"MEMORY_CMDLI|cmdline in memory|Malicious cmd", re.I), "Malicious command line", "A command matching attacker tradecraft was found in a process, shell history or log.", "Identify the parent chain and the account that started it."),
     (re.compile(r"registry|autorun|persist|Run key|REGISTRY", re.I), "Registry persistence", "Autorun keys make malware survive reboots (T1547.001).", "Check the referenced binaries; delete the value and quarantine the file."),
     (re.compile(r"Dump|lsass|Mimikatz|credential|Whoami|sensitive hives", re.I), "Credential access / discovery", "Dumping hives/LSASS or enumerating privileges precedes lateral movement (T1003).", "Reset exposed credentials and review authentication logs."),
     (re.compile(r"Auditpol|audit policy|Disable.*Defender|tamper", re.I), "Defence evasion / tampering", "Disabling auditing or AV prevents detection (T1562).", "Restore policy via GPO and look for who changed it."),
@@ -7630,7 +7630,7 @@ def rpt_signals(data, groups, noise, cor):
     n = cnt(r"EID\s*4104|Script Block")
     if n: pts.append(f"{n} PowerShell script-block event(s) were flagged - decode them for download cradles / payloads.")
     n = cnt(r"MEMORY_CMDLI|Malicious cmd")
-    if n: pts.append(f"{n} malicious command line(s) were found in memory.")
+    if n: pts.append(f"{n} malicious command line(s) were found.")
     reg = [i for i in (cor or {}).get("indicators", {}).values() if i["kind"] in ("registry", "persistence") and i["score"] >= 3]
     if reg: pts.append("Autorun persistence points to non-standard locations: " + ", ".join(sorted({i["name"] for i in reg})[:6]) + ".")
     return pts
@@ -8801,11 +8801,12 @@ def xt_run_audit(base, results, log):
     ar = shutil.which("aureport")
     files = [p for p in xt_files(base, re.compile(r"^audit\.log(\.\d+)?$"))]
     if not ar or not files: return 0
-    fails, anoms = Counter(), Counter()
+    fails, anoms, local = Counter(), Counter(), 0
     for f in files:
         o, e, rc = xt_sh(f'"{ar}" -if "{f}" --auth --failed -i', 120)
         for ln in o.splitlines():
-            m = re.match(r"^\d+\.\s+\S+\s+\S+\s+(\S+)\s+(\S+)\s+\S+\s+\S+\s+(\S+)", ln.strip())
+            m = re.match(r"^\d+\.\s+\S+\s+\S+\s+(\S+)\s+(\S+)\s+\S+\s+(\S+)\s+(\S+)", ln.strip())
+            if m and re.search(r"gdm|lightdm|sddm|/login$|/sudo$|/su$|polkit|pkexec|screen|unix_chkpwd", m.group(3)): local += 1; continue
             if m and m.group(2) not in ("?", "-", "(null)"): fails[(m.group(2), m.group(1))] += 1
         o, e, rc = xt_sh(f'"{ar}" -if "{f}" --anomaly -i', 120)
         for ln in o.splitlines():
@@ -8815,6 +8816,7 @@ def xt_run_audit(base, results, log):
     for (host, acct), n in fails.items(): byhost[host] += n
     for host, n in byhost.most_common(15):
         if n >= 5: lin_add(results, "HIGH", "AUDITD", f"Brute-force pattern: {n} failed authentications from {host} (auditd)", {"host": host, "count": str(n)}, files[0])
+    if local >= 10: lin_add(results, "MEDIUM", "AUDITD", f"{local} failed logins at the machine itself (screen unlock, sudo, console)", {"count": str(local)}, files[0])
     for typ, n in anoms.most_common(10): lin_add(results, "MEDIUM", "AUDITD", f"auditd anomaly {typ} x{n}", {"type": typ, "count": str(n)}, files[0])
     log("OK" if (byhost or anoms) else "INFO", f"  auditd: {sum(byhost.values())} failed auth, {sum(anoms.values())} anomalies")
     return len(byhost) + len(anoms)
@@ -10676,33 +10678,99 @@ def add_tl(results, ts, sev, src, desc, detail=""):
     })
 
 # ── IOC Lists ─────────────────────────────────────────────────────────────────
+_CMD = r"(?:^|[\s;|&/(=`'\"])"            # a tool name must stand on its own, not inside another word
+_NC = _CMD + r"(?:nc|ncat|netcat)(?:\.\w+)?\s+"
 SUSP_CMDS = [
-    (re.compile(r'nc\s+.*-[el]|ncat\s+.*-[el]|netcat',re.I),            "Netcat reverse shell"),
-    (re.compile(r'bash\s+-i\s+>&|/dev/tcp/\d',re.I),                    "Bash reverse shell"),
-    (re.compile(r'python.*-c.*socket|perl.*socket',re.I),               "Script reverse shell"),
-    (re.compile(r'wget\s+\S+\s*\|\s*ba?sh|curl\s+\S+\s*\|\s*ba?sh',re.I),"curl/wget|bash RCE"),
-    (re.compile(r'chmod\s+[+]?[47]?777|chmod\s+a\+[srwx]+',re.I),      "Dangerous chmod"),
-    (re.compile(r'base64\s+-d|base64\s+--decode',re.I),                 "Base64 decode"),
-    (re.compile(r'eval\s*\$\(|eval\s*`',re.I),                          "Eval execution"),
-    (re.compile(r'dd\s+if=.*of=/dev/|shred\s+-',re.I),                  "Disk wipe"),
-    (re.compile(r'iptables\s+-F|iptables\s+--flush',re.I),              "Firewall flush"),
-    (re.compile(r'useradd|adduser|usermod.*sudo|usermod.*wheel',re.I),   "User manipulation"),
-    (re.compile(r'visudo|echo.*sudoers|tee.*sudoers',re.I),              "Sudoers edit"),
-    (re.compile(r'crontab\s+-[ei]|echo.*crontab|>\s*/etc/cron',re.I),   "Crontab edit"),
-    (re.compile(r'nmap|masscan|zmap|arp-scan',re.I),                     "Network scan"),
-    (re.compile(r'hydra|medusa|john|hashcat',re.I),                      "Password crack"),
-    (re.compile(r'tcpdump|tshark|wireshark',re.I),                       "Packet capture"),
-    (re.compile(r'history\s+-c|>\s*~/\.bash_history|unset\s+HIST',re.I),"History clear"),
-    (re.compile(r'pkill.*log|kill.*rsyslog|systemctl.*stop.*log',re.I), "Log kill"),
-    (re.compile(r'rm\s+-rf\s+/var/log|>\s+/var/log',re.I),              "Log delete"),
-    (re.compile(r'insmod|modprobe\s+(?!--)',re.I),                       "Kernel module load"),
-    (re.compile(r'socat|cryptcat',re.I),                                  "Tunnel tool"),
-    (re.compile(r'linpeas|linenum|linux-exploit',re.I),                  "PrivEsc tool"),
-    (re.compile(r'mimipenguin|pypykatz',re.I),                           "Credential dump"),
-    (re.compile(r'passwd\s+root|echo.*:.*passwd',re.I),                  "Root password change"),
-    (re.compile(r'ssh.*-o.*StrictHost.*no.*-i\s+/tmp',re.I),            "Suspicious SSH"),
-    (re.compile(r'mount\s+.*--bind|mount\s+.*tmpfs',re.I),              "Suspicious mount"),
+    (re.compile(_NC + r"(?:\S+\s+)*?(?:-\w*e\w*|-c|--exec|--sh-exec)\s|mkfifo\s.*\|\s*(?:nc|ncat|netcat)\b", re.I), "Netcat reverse shell"),
+    (re.compile(r"bash\s+-i\s+>&|/dev/(?:tcp|udp)/[\w.$]+/", re.I),    "Bash reverse shell"),
+    (re.compile(r"python[\d.]*\s.*-c.*socket|perl\s.*-e.*socket|ruby\s.*-e.*socket|php\s.*-r.*fsockopen", re.I), "Script reverse shell"),
+    (re.compile(r"\b(?:curl|wget)\b[^|;]*\|\s*(?:sudo\s+)?(?:/\S*/)?(?:ba|da|z|k)?sh\b", re.I), "Download piped to shell"),
+    (re.compile(_CMD + r"(?:linpeas|linenum|linux-exploit\S*|pspy(?:32|64)?)(?:\.sh)?\b", re.I), "PrivEsc tool"),
+    (re.compile(r"mimipenguin|pypykatz", re.I),                         "Credential dump"),
+    (re.compile(r"base64\s+(?:-d|-D|--decode)\b.*\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b", re.I), "Base64 decoded into shell"),
+    (re.compile(r"rm\s+-\w+\s+/var/log|truncate\s.*\s/var/log|(?:^|[;&|]|/dev/null|\btrue|:|''|\"\")\s*>\s*/var/log", re.I), "Log delete"),
+    (re.compile(r"history\s+-c\b|>\s*~/\.bash_history|unset\s+HIST|HISTFILE=/dev/null|HISTSIZE=0\b", re.I), "History clear"),
+    (re.compile(r"(?:pkill|killall|kill|systemctl\s+(?:\S+\s+)*?(?:stop|disable|mask)|service)\s.*\b(?:r?syslog(?:-ng|d)?|journald|systemd-journald|auditd)\b(?!.*\b(?:start|restart|status)\b)", re.I), "Log kill"),
+    (re.compile(r"dd\s+if=.*of=/dev/(?!null|zero|shm)|shred\s+-", re.I), "Disk wipe"),
+    (re.compile(r"passwd\s+root\b|echo\s.*:.*\|\s*(?:sudo\s+)?chpasswd|echo\s.*\|\s*(?:sudo\s+)?passwd\b", re.I), "Root password change"),
+    (re.compile(_CMD + r"(?:hydra|medusa|john|hashcat)(?=\s|$)", re.I), "Password crack"),
+    (re.compile(_NC + r"(?:\S+\s+)*?-\w*l", re.I),                     "Netcat listener"),
+    (re.compile(_CMD + r"(?:socat|cryptcat)\s", re.I),                 "Tunnel tool"),
+    (re.compile(r"iptables\s+(?:-F|--flush)\b", re.I),                  "Firewall flush"),
+    (re.compile(r"ssh\b.*-o.*StrictHost.*no.*-i\s+/tmp", re.I),         "Suspicious SSH"),
+    (re.compile(r"(?:usermod|gpasswd|adduser)\s.*\b(?:sudo|wheel)\b|useradd\s.*-o\b", re.I), "Admin rights given"),
+    # everyday administration as well as attacker use: listed for review only
+    (re.compile(r"chmod\s+(?:-\w+\s+)*(?:[+]?[0-7]?777\b|[24][0-7]{3}\b|(?:a|o|ugo)?\+\w*w|[ug]*\+\w*s)", re.I), "Dangerous chmod"),
+    (re.compile(r"base64\s+(?:-d|-D|--decode)\b", re.I),                "Base64 decode"),
+    (re.compile(r"\beval\s*(?:\$\(|`)", re.I),                         "Eval execution"),
+    (re.compile(_CMD + r"(?:useradd|adduser)\s", re.I),                 "User manipulation"),
+    (re.compile(r"\bvisudo\b|(?:echo|tee)\s.*sudoers", re.I),           "Sudoers edit"),
+    (re.compile(r"crontab\s+-[ei]\b|echo.*\|\s*crontab|>\s*/etc/cron", re.I), "Crontab edit"),
+    (re.compile(_CMD + r"(?:nmap|masscan|zmap|arp-scan)(?=\s|$)", re.I), "Network scan"),
+    (re.compile(_CMD + r"(?:tcpdump|tshark|wireshark)(?=\s|$)", re.I),  "Packet capture"),
+    (re.compile(_NC, re.I),                                             "Netcat use"),
+    (re.compile(_CMD + r"(?:insmod|modprobe)\s+(?!--)", re.I),          "Kernel module load"),
+    (re.compile(r"mount\s+.*(?:--bind|tmpfs)", re.I),                   "Suspicious mount"),
 ]
+_CMD_CRIT = {"Netcat reverse shell", "Bash reverse shell", "Script reverse shell", "PrivEsc tool", "Credential dump", "Base64 decoded into shell"}
+_CMD_REVIEW = {"Dangerous chmod", "Base64 decode", "Eval execution", "User manipulation", "Sudoers edit", "Crontab edit", "Network scan", "Packet capture",
+               "Netcat use", "Kernel module load", "Suspicious mount"}
+SUSP_CMDS_STRONG = [x for x in SUSP_CMDS if x[1] not in _CMD_REVIEW]
+
+
+def lin_cmd_match(text, persistent=False, strong=False):
+    """-> (name, severity) of the most serious command rule that matches, or None.
+    persistent: the command runs by itself (cron, service), so one level more serious. strong: skip the review-only rules."""
+    for pat, name in (SUSP_CMDS_STRONG if strong else SUSP_CMDS):
+        if pat.search(text):
+            lvl = 2 if name in _CMD_CRIT else 0 if name in _CMD_REVIEW else 1
+            return name, ("MEDIUM", "HIGH", "CRITICAL")[min(2, lvl + bool(persistent))]
+    return None
+
+
+def lin_cmd_word(sev):
+    return {"CRITICAL": "Malicious cmd", "HIGH": "Suspicious command"}.get(sev, "Command to review")
+
+
+def lin_log_ts(line):
+    """Time of a syslog line: ISO (current Ubuntu/Debian) or 'Nov 10 11:05:01'."""
+    m = re.match(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)", line)
+    if m: return f"{m.group(1)} {m.group(2)}"
+    m = re.match(r"(\w+\s+\d+\s+\d+:\d+:\d+)", line)
+    return m.group(1) if m else ""
+
+
+def lin_log_msg(line):
+    """Log line without time and host, so equal events group together."""
+    return re.sub(r"^(?:\d{4}-\d\d-\d\d[T ]\S+|\w{3}\s+\d+\s+[\d:]+)\s+\S+\s+", "", line.strip())
+
+
+def lin_ps_cmd(line):
+    """Command part of a 'ps aux' or 'ps -ef' line."""
+    p = line.split(None, 10)
+    if len(p) == 11 and p[1].isdigit() and re.fullmatch(r"\d+\.\d", p[2]): cmd = p[10]
+    else:
+        p = line.split(None, 7)
+        cmd = p[7] if len(p) == 8 and p[1].isdigit() and p[2].isdigit() else line
+    return re.sub(r"^[\s|\\_`+-]+(?=\S)", "", cmd) if re.match(r"[\s|\\`]", cmd) else cmd
+
+
+_TEMP_RUN = re.compile(r"^(?:\S*/)?(?:(?:env|nohup|sudo|setsid|exec|nice|source|\.|chmod\s+(?:\+x|[0-7]{3,4}))\s+)*(?:(?:\S*/)?(?:(?:ba|da|z|k)?sh|python[\d.]*|perl|ruby|php|node|java)\s+(?:-\S+\s+)*)?['\"]?(?:/tmp|/var/tmp|/dev/shm|/run/shm|/Users/Shared|/private/tmp|/private/var/tmp)/")
+
+
+def lin_runs_from_temp(cmd):
+    """True if the program (or the script given to an interpreter) is in a temp folder; a temp path as a mere argument is not enough."""
+    return bool(_TEMP_RUN.match(cmd.strip().lstrip("-@+!:")))
+
+
+def lin_line_runs_from_temp(text):
+    """Same for a whole line of a crontab, unit file, shell profile or init script."""
+    for part in re.split(r"[;\n]|\|\|?|&&?|\bthen\b|\bdo\b", text):
+        part = re.sub(r"^\s*(?:(?:[\d*/,-]+\s+){5}|@\w+\s+)(?:[a-z_][\w-]*\s+(?=\S))?", "", part)                      # cron schedule (and user)
+        part = re.sub(r"^\s*(?:export\s+)?(?:Exec\w+|LD_PRELOAD|LD_LIBRARY_PATH|PATH|BASH_ENV|PROMPT_COMMAND)\s*=\s*", "", part)
+        if lin_runs_from_temp(part): return True
+        if re.match(r"\s*(?:\S+\s+)?(?:ba|da|z)?sh\s+-c\s+['\"]?(?:/tmp|/var/tmp|/dev/shm)/", part): return True
+    return False
 
 SUSP_PROCS = [
     'nc','ncat','netcat','socat','cryptcat',
@@ -10715,6 +10783,8 @@ SUSP_PROCS = [
 ]
 
 lin_SUSP_PORTS = {4444,31337,1234,8888,9999,6666,5555,9001,9050,1337}
+lin_DUAL_PROCS = {'nc','ncat','netcat','socat','nmap','arp-scan','tcpdump','tshark'}     # also used by administrators
+lin_DEV_PORTS = {1234,5555,8888,9001,9999}
 SUSP_DIRS  = ['/tmp','/var/tmp','/dev/shm','/run/shm']
 
 WHITELIST_IPS = {
@@ -10739,8 +10809,7 @@ def analyze_auth_logs(files, results):
     for fpath in files:
         content = read_file(fpath)
         for line in content.splitlines():
-            ts_m = re.match(r'(\w+\s+\d+\s+\d+:\d+:\d+)', line)
-            ts   = ts_m.group(1) if ts_m else ""
+            ts   = lin_log_ts(line)
             ll   = line.lower()
 
             # Failed login
@@ -10763,26 +10832,37 @@ def analyze_auth_logs(files, results):
                     lin_add(results,"HIGH","AUTH_EXT_LOGIN",
                         f"External IP login: {user}@{ip}",{"user":user,"ip":ip,"ts":ts},fpath)
 
-            # Root login
-            if 'root' in ll and ('accepted' in ll or 'session opened' in ll):
-                lin_add(results,"CRITICAL","AUTH_ROOT",
-                    f"Root login: {line.strip()[:120]}",{"ts":ts},fpath)
-                add_tl(results, ts, "CRITICAL", "AUTH_ROOT", "Root login", line[:120])
+            # Root login: a real remote or console login. cron, sudo, su and polkit open root sessions all day and are not logins.
+            m = re.search(r'accepted \S+ for root from (\S+)', ll)
+            if m:
+                sev = "HIGH" if lin_is_private(m.group(1)) else "CRITICAL"
+                lin_add(results,sev,"AUTH_ROOT",f"Root login over SSH from {m.group(1)}",{"ts":ts,"ip":m.group(1),"line":line[:200]},fpath)
+                add_tl(results, ts, sev, "AUTH_ROOT", "Root login", line[:120])
+            elif re.search(r'\((?:login|gdm[\w-]*|lightdm|sddm):session\): session opened for user root\b', ll):
+                lin_add(results,"HIGH","AUTH_ROOT","Root login at the console",{"ts":ts,"line":line[:200]},fpath)
+                add_tl(results, ts, "HIGH", "AUTH_ROOT", "Root console login", line[:120])
 
-            # New user
-            if 'new user' in ll or 'useradd' in ll:
-                lin_add(results,"HIGH","AUTH_NEW_USER",
-                    f"New user created: {line.strip()[:120]}",{"ts":ts},fpath)
-                add_tl(results, ts, "HIGH", "AUTH", "New user created", line[:120])
+            # New user (service accounts made by packages have a low UID and no login shell)
+            if 'new user:' in ll:
+                g = lambda k: (re.search(k + r'=([^,\s]+)', line, re.I) or [None, ""])[1]
+                uid, shell = g("UID"), g("shell")
+                svc = uid.isdigit() and 0 < int(uid) < 1000 and (not shell or shell.endswith(("nologin", "false")))
+                sev = "CRITICAL" if uid == "0" else "MEDIUM" if svc else "HIGH"
+                lin_add(results,sev,"AUTH_NEW_USER",
+                    f"{'System account' if svc else 'New user'} created: {g('name')} (UID {uid})",{"ts":ts,"line":line[:200]},fpath)
+                add_tl(results, ts, sev, "AUTH", "New user created", line[:120])
+            m = re.search(r"add '([^']+)' to group '(sudo|wheel|root|adm|docker)'", line)
+            if m:
+                lin_add(results,"HIGH","AUTH_PRIV_GROUP",f"User {m.group(1)} added to group {m.group(2)}",{"ts":ts,"line":line[:200]},fpath)
+                add_tl(results, ts, "HIGH", "AUTH", "User added to privileged group", line[:120])
 
             # Sudo
-            if 'sudo' in ll and 'command' in ll:
-                for pat, pname in SUSP_CMDS:
-                    if pat.search(line):
-                        lin_add(results,"CRITICAL","SUDO_MALICIOUS",
-                            f"Malicious sudo: {pname}",{"ts":ts,"line":line[:300]},fpath)
-                        add_tl(results,ts,"CRITICAL","SUDO",pname,line[:200])
-                        break
+            if 'sudo' in ll and 'command=' in ll:
+                hit = lin_cmd_match(line.split("COMMAND=", 1)[-1])
+                if hit:
+                    lin_add(results,hit[1],"SUDO_MALICIOUS",
+                        f"{lin_cmd_word(hit[1])} with sudo: {hit[0]}",{"ts":ts,"line":line[:300]},fpath)
+                    add_tl(results,ts,hit[1],"SUDO",hit[0],line[:200])
 
     # Brute force
     for ip, cnt in failed.items():
@@ -10798,26 +10878,26 @@ def analyze_syslogs(files, results):
     for fpath in files:
         content = read_file(fpath)
         for line in content.splitlines():
-            ts_m = re.match(r'(\w+\s+\d+\s+\d+:\d+:\d+)', line)
-            ts   = ts_m.group(1) if ts_m else ""
+            ts   = lin_log_ts(line)
             ll   = line.lower()
             if 'segfault' in ll:
-                lin_add(results,"MEDIUM","KERNEL_SEGFAULT",f"Segfault: {line[:120]}",{"ts":ts},fpath)
-            if 'module loaded' in ll or 'insmod' in ll:
-                lin_add(results,"HIGH","KERNEL_MODULE",f"Module loaded: {line[:120]}",{"ts":ts},fpath)
-                add_tl(results,ts,"HIGH","KERNEL","Module loaded",line[:120])
-            if 'usb' in ll and ('new' in ll or 'connect' in ll):
-                lin_add(results,"MEDIUM","USB",f"USB device: {line[:120]}",{"ts":ts},fpath)
+                lin_add(results,"MEDIUM","KERNEL_SEGFAULT",f"Segfault: {lin_log_msg(line)[:120]}",{"ts":ts},fpath)
+            if 'loading out-of-tree module' in ll or 'module verification failed' in ll:
+                lin_add(results,"MEDIUM","KERNEL_MODULE",f"Unsigned or third-party kernel module: {lin_log_msg(line)[:120]}",{"ts":ts},fpath)
+            if re.search(r'new (?:\S+ )?usb device', ll):
+                lin_add(results,"MEDIUM","USB",f"USB device: {lin_log_msg(line)[:120]}",{"ts":ts},fpath)
             for rk in ROOTKIT_MODS:
-                if rk in ll:
+                if re.search(rf'\b{rk}\b', ll):
                     lin_add(results,"CRITICAL","ROOTKIT_SYSLOG",
                         f"Rootkit in syslog: {rk}",{"ts":ts},fpath)
-            for pat, pname in SUSP_CMDS:
-                if pat.search(line):
-                    lin_add(results,"HIGH","SYSLOG_MALICIOUS",
-                        f"Malicious: {pname}",{"ts":ts,"line":line[:200]},fpath)
-                    add_tl(results,ts,"HIGH","SYSLOG",pname,line[:150])
-                    break
+            msg = lin_log_msg(line)
+            if msg.startswith("kernel:"): continue
+            # most log text is not a command: review-only rules need a line that records one
+            hit = lin_cmd_match(msg, strong=not re.search(r'COMMAND=|\bCMD\s*\(|cmdline=|\bbash\[\d+\]:|HISTORY', msg))
+            if hit:
+                lin_add(results,hit[1],"SYSLOG_MALICIOUS",
+                    f"{lin_cmd_word(hit[1])} in system log: {hit[0]}",{"ts":ts,"line":line[:200]},fpath)
+                add_tl(results,ts,hit[1],"SYSLOG",hit[0],line[:150])
 
 def analyze_cron_logs(files, results):
     if not files: return
@@ -10825,15 +10905,13 @@ def analyze_cron_logs(files, results):
     for fpath in files:
         content = read_file(fpath)
         for line in content.splitlines():
-            ts_m = re.match(r'(\w+\s+\d+\s+\d+:\d+:\d+)', line)
-            ts   = ts_m.group(1) if ts_m else ""
-            for pat, pname in SUSP_CMDS:
-                if pat.search(line):
-                    lin_add(results,"CRITICAL","CRON_LOG_MALICIOUS",
-                        f"Malicious cron execution: {pname}",
-                        {"ts":ts,"line":line[:300]},fpath)
-                    add_tl(results,ts,"CRITICAL","CRON_LOG",pname,line[:200])
-                    break
+            ts   = lin_log_ts(line)
+            hit = lin_cmd_match(lin_log_msg(line), persistent=True)
+            if hit:
+                lin_add(results,hit[1],"CRON_LOG_MALICIOUS",
+                    f"Suspicious cron execution: {hit[0]}",
+                    {"ts":ts,"line":line[:300]},fpath)
+                add_tl(results,ts,hit[1],"CRON_LOG",hit[0],line[:200])
             # Unusual cron times (every minute)
             if re.search(r'CROND.*CMD',line) and re.search(r':00:\d\d',line):
                 pass  # normal
@@ -10857,13 +10935,12 @@ def analyze_audit_logs(files, results):
                 parts = re.findall(r'a\d+="([^"]*)"', line)
                 cmd   = " ".join(parts)
                 if cmd:
-                    for pat, pname in SUSP_CMDS:
-                        if pat.search(cmd):
-                            lin_add(results,"CRITICAL","AUDIT_EXEC",
-                                f"Malicious command: {pname}",
-                                {"ts":ts,"cmd":cmd[:300]},fpath)
-                            add_tl(results,ts,"CRITICAL","AUDIT",pname,cmd[:200])
-                            break
+                    hit = lin_cmd_match(cmd)
+                    if hit:
+                        lin_add(results,hit[1],"AUDIT_EXEC",
+                            f"{lin_cmd_word(hit[1])} in audit log: {hit[0]}",
+                            {"ts":ts,"cmd":cmd[:300]},fpath)
+                        add_tl(results,ts,hit[1],"AUDIT",hit[0],cmd[:200])
 
             if atype in ("ADD_USER","DEL_USER","ADD_GROUP","CHUSER_ID"):
                 lin_add(results,"HIGH","AUDIT_USER",
@@ -10876,8 +10953,10 @@ def analyze_audit_logs(files, results):
                     p = p_m.group(1)
                     if any(sf in p for sf in ['/etc/passwd','/etc/shadow','/etc/sudoers',
                                                '/root/.ssh','/etc/cron']):
-                        lin_add(results,"HIGH","AUDIT_SENSITIVE",
-                            f"Sensitive file accessed: {p}",{"ts":ts,"path":p},fpath)
+                        # every login reads these files; creating or replacing one is what matters
+                        changed = re.search(r'nametype=(CREATE|DELETE)', line)
+                        lin_add(results,"HIGH" if changed else "MEDIUM","AUDIT_SENSITIVE",
+                            f"Sensitive file {'changed' if changed else 'accessed'}: {p}",{"ts":ts,"path":p},fpath)
 
 def analyze_web_logs(files, results):
     if not files: return
@@ -10886,20 +10965,24 @@ def analyze_web_logs(files, results):
         content = read_file(fpath)
         for line in content.splitlines():
             # Web shell indicators
-            if re.search(r'(cmd|exec|shell|passthru|system)\s*=', line, re.I):
-                lin_add(results,"CRITICAL","WEB_SHELL",
+            ok = re.search(r'"\s+(?:200|30\d)\s', line)                        # the server answered the request
+            m = re.search(r'[?&](?:cmd|exec|shell|passthru|system|command)=([^&\s"]*)', line, re.I)
+            if m:
+                run = re.match(r'(?:\S*[/;|+]|%2f|%20)*(?:whoami|id|cat|ls|dir|wget|curl|nc|bash|sh|python\d?|perl|powershell|uname|ifconfig|ipconfig|net|echo)\b', m.group(1), re.I)
+                sev = "CRITICAL" if run and ok else "HIGH" if run else "MEDIUM"
+                lin_add(results,sev,"WEB_SHELL",
                     f"Web shell parameter: {line[:200]}",{"line":line[:200]},fpath)
             # SQL injection
-            if re.search(r'(union\s+select|1=1|or\s+1=1|drop\s+table)', line, re.I):
-                lin_add(results,"HIGH","SQLI",
+            if re.search(r'union(?:\s|\+|%20|/\*.*?\*/)+(?:all(?:\s|\+|%20)+)?select|\bor(?:\s|\+|%20)+1=1|(?<![\w=])1=1\b|drop(?:\s|\+|%20)+table', line, re.I):
+                lin_add(results,"HIGH" if ok else "MEDIUM","SQLI",
                     f"SQL injection attempt: {line[:200]}",{"line":line[:200]},fpath)
             # Directory traversal
             if re.search(r'\.\.\/|\.\.\\|%2e%2e', line, re.I):
-                lin_add(results,"HIGH","DIR_TRAVERSAL",
+                lin_add(results,"HIGH" if ok else "MEDIUM","DIR_TRAVERSAL",
                     f"Directory traversal: {line[:200]}",{"line":line[:200]},fpath)
             # Scanner signatures
-            if re.search(r'nikto|sqlmap|nmap|masscan|zgrab|nuclei', line, re.I):
-                lin_add(results,"HIGH","WEB_SCANNER",
+            if re.search(r'nikto|sqlmap|\bnmap\b|masscan|zgrab|nuclei', line, re.I):
+                lin_add(results,"MEDIUM","WEB_SCANNER",
                     f"Scanner detected: {line[:200]}",{"line":line[:200]},fpath)
 
 def analyze_pkg_logs(files, results):
@@ -10941,12 +11024,13 @@ def analyze_passwd(files, results):
                 if uid == 0 and user != 'root':
                     lin_add(results,"CRITICAL","UID0",
                         f"Non-root UID 0: {user}",{"user":user},fpath)
-                if uid > 0 and uid < 1000 and \
-                   shell not in ['/bin/false','/usr/sbin/nologin','/sbin/nologin','']:
-                    if user not in ['nobody','daemon','bin','sys']:
-                        lin_add(results,"HIGH","SYS_USER_SHELL",
-                            f"System account with shell: {user} ({shell})",
-                            {"user":user,"shell":shell},fpath)
+                sh = shell.rsplit('/', 1)[-1]
+                if 0 < uid < 1000 and sh not in ('false','nologin','sync','halt','shutdown',''):
+                    # built-in accounts never need a shell; packages such as postgres do give one
+                    sev = "HIGH" if user in ('daemon','bin','sys','nobody','www-data','apache','nginx','mail','games','man','lp','news','ftp') else "MEDIUM"
+                    lin_add(results,sev,"SYS_USER_SHELL",
+                        f"System account with shell: {user} ({shell})",
+                        {"user":user,"shell":shell},fpath)
                 if home and any(sd in home for sd in SUSP_DIRS):
                     lin_add(results,"CRITICAL","SUSP_HOME",
                         f"User home in temp dir: {user} → {home}",
@@ -10966,7 +11050,7 @@ def analyze_passwd(files, results):
             for line in content.splitlines():
                 if line.startswith('#') or not line.strip(): continue
                 if 'NOPASSWD' in line and 'ALL' in line:
-                    lin_add(results,"CRITICAL","SUDOERS_NOPASSWD",
+                    lin_add(results,"HIGH","SUDOERS_NOPASSWD",
                         f"NOPASSWD ALL: {line.strip()}",{"line":line.strip()},fpath)
 
         elif fname == "group":
@@ -10976,7 +11060,7 @@ def analyze_passwd(files, results):
                 if len(parts) < 4: continue
                 grp,_,gid,members = parts[0],parts[1],parts[2],parts[3]
                 if grp in ['wheel','sudo','root'] and members.strip():
-                    lin_add(results,"HIGH","PRIV_GROUP",
+                    lin_add(results,"MEDIUM","PRIV_GROUP",
                         f"Members in privileged group {grp}: {members}",
                         {"group":grp,"members":members},fpath)
 
@@ -10986,13 +11070,12 @@ def analyze_bash_history(files, results):
     for fpath in files:
         content = read_file(fpath, max_bytes=2*1024*1024)
         for i, line in enumerate(content.splitlines()):
-            for pat, pname in SUSP_CMDS:
-                if pat.search(line):
-                    lin_add(results,"CRITICAL","BASH_HIST",
-                        f"Malicious cmd in history: {pname}",
-                        {"cmd":line.strip()[:300],"file":str(fpath)},fpath)
-                    add_tl(results,"","CRITICAL","BASH_HIST",pname,line.strip()[:200])
-                    break
+            hit = lin_cmd_match(line.strip())
+            if hit:
+                lin_add(results,hit[1],"BASH_HIST",
+                    f"{lin_cmd_word(hit[1])} in history: {hit[0]}",
+                    {"cmd":line.strip()[:300],"file":str(fpath)},fpath)
+                add_tl(results,"",hit[1],"BASH_HIST",hit[0],line.strip()[:200])
 
 def analyze_ssh_files(files, results):
     if not files: return
@@ -11003,21 +11086,21 @@ def analyze_ssh_files(files, results):
 
         if fname == "sshd_config":
             checks = {
-                r'PermitRootLogin\s+yes':       ("CRITICAL","Root SSH login allowed"),
+                r'PermitRootLogin\s+yes':       ("HIGH","Root SSH login allowed"),
                 r'PermitEmptyPasswords\s+yes':  ("CRITICAL","Empty passwords via SSH"),
-                r'PasswordAuthentication\s+yes':("HIGH",    "Password auth enabled"),
+                r'PasswordAuthentication\s+yes':("MEDIUM",  "Password auth enabled"),
                 r'Protocol\s+1':               ("HIGH",    "SSH Protocol 1 (insecure)"),
                 r'GatewayPorts\s+yes':          ("HIGH",    "Gateway ports enabled"),
                 r'X11Forwarding\s+yes':         ("MEDIUM",  "X11 forwarding on"),
             }
             for pattern,(sev,desc) in checks.items():
-                if re.search(pattern,content,re.I):
+                if re.search(r'(?m)^[ \t]*' + pattern + r'\b',content,re.I):        # commented lines are not in force
                     lin_add(results,sev,"SSHD_CONFIG",desc,{"pattern":pattern},fpath)
 
         elif fname in ["authorized_keys","authorized_keys2"]:
             lines = [l for l in content.splitlines() if l.strip() and not l.startswith('#')]
             if lines:
-                lin_add(results,"HIGH","AUTH_KEYS",
+                lin_add(results,"MEDIUM","AUTH_KEYS",
                     f"{len(lines)} SSH authorized key(s) found",
                     {"count":len(lines),"keys":[l[:80] for l in lines[:3]]},fpath)
                 results["ssh_hits"].append({"file":str(fpath),"keys":len(lines),
@@ -11040,17 +11123,16 @@ def analyze_crontabs(files, results):
         content = read_file(fpath)
         for line in content.splitlines():
             if line.startswith('#') or not line.strip(): continue
-            for pat, pname in SUSP_CMDS:
-                if pat.search(line):
-                    lin_add(results,"CRITICAL","CRONTAB_MALICIOUS",
-                        f"Malicious crontab entry: {pname}",
-                        {"line":line.strip()[:300],"file":str(fpath)},fpath)
-                    results["crontab_hits"].append({"file":str(fpath),
-                                                    "line":line.strip(),"pattern":pname})
-                    add_tl(results,"","CRITICAL","CRONTAB",pname,line.strip()[:200])
-                    break
+            hit = lin_cmd_match(line, persistent=True)
+            if hit:
+                lin_add(results,hit[1],"CRONTAB_MALICIOUS",
+                    f"Suspicious crontab entry: {hit[0]}",
+                    {"line":line.strip()[:300],"file":str(fpath)},fpath)
+                results["crontab_hits"].append({"file":str(fpath),
+                                                "line":line.strip(),"pattern":hit[0]})
+                add_tl(results,"",hit[1],"CRONTAB",hit[0],line.strip()[:200])
             if re.search(r'wget|curl',line,re.I) and re.search(r'http',line,re.I):
-                lin_add(results,"CRITICAL","CRONTAB_DOWNLOAD",
+                lin_add(results,"HIGH","CRONTAB_DOWNLOAD",
                     f"Crontab downloads from internet: {line.strip()[:200]}",
                     {"line":line.strip()},fpath)
             if any(sd in line for sd in SUSP_DIRS):
@@ -11071,22 +11153,24 @@ def analyze_network_files(files_by_type, results):
         for ip in lin_extract_ips(content):
             if not lin_is_private(ip) and ip not in WHITELIST_IPS:
                 results["external_ips"].add(ip)
-        ports = re.findall(r':(\d{4,5})\b', content)
-        for p in ports:
-            try:
-                if int(p) in lin_SUSP_PORTS:
-                    ctx = next((l for l in content.splitlines() if f':{p}' in l),"")
-                    lin_add(results,"CRITICAL","NET_SUSP_PORT",
-                        f"Suspicious port {p} in network data",
-                        {"port":p,"context":ctx[:200]},fpath)
-            except: pass
+        seen = set()
+        for line in content.splitlines():
+            for p in re.findall(r':(\d{4,5})\b', line):
+                if int(p) not in lin_SUSP_PORTS or p in seen: continue
+                remote = 'ESTAB' in line and any(not lin_is_private(i) for i in re.findall(r'(\d+\.\d+\.\d+\.\d+):' + p, line))
+                if not remote and int(p) in lin_DEV_PORTS: sev = "MEDIUM"       # common for local development servers
+                else: sev = "CRITICAL" if remote and int(p) not in lin_DEV_PORTS else "HIGH"
+                seen.add(p)
+                lin_add(results,sev,"NET_SUSP_PORT",
+                    f"Suspicious port {p} in network data",
+                    {"port":p,"context":line.strip()[:200]},fpath)
         if 'ESTABLISHED' in content:
             for line in content.splitlines():
                 if 'ESTABLISHED' in line:
                     ips = [i for i in lin_extract_ips(line)
                            if not lin_is_private(i) and i not in WHITELIST_IPS]
                     for ip in ips:
-                        lin_add(results,"HIGH","NET_EXTERNAL",
+                        lin_add(results,"MEDIUM","NET_EXTERNAL",
                             f"External ESTABLISHED connection: {ip}",
                             {"ip":ip,"line":line[:200]},fpath)
 
@@ -11094,7 +11178,7 @@ def analyze_network_files(files_by_type, results):
     for fpath in files_by_type.get("IPTABLES",[]):
         content = read_file(fpath)
         if content.count("ACCEPT") > 10 and "DROP" not in content and "REJECT" not in content:
-            lin_add(results,"HIGH","FIREWALL_OPEN",
+            lin_add(results,"MEDIUM","FIREWALL_OPEN",
                 "Firewall appears fully open (all ACCEPT, no DROP/REJECT)",
                 {"file":str(fpath)},fpath)
 
@@ -11107,8 +11191,8 @@ def analyze_network_files(files_by_type, results):
                 if ns_m:
                     ns = ns_m.group(1)
                     if not lin_is_private(ns) and ns not in {'8.8.8.8','8.8.4.4','1.1.1.1','1.0.0.1'}:
-                        lin_add(results,"HIGH","SUSP_DNS",
-                            f"Suspicious nameserver: {ns}",{"ns":ns},fpath)
+                        lin_add(results,"MEDIUM","SUSP_DNS",
+                            f"Public nameserver to review: {ns}",{"ns":ns},fpath)
 
     # /etc/hosts
     for fpath in files_by_type.get("HOSTS",[]):
@@ -11116,7 +11200,7 @@ def analyze_network_files(files_by_type, results):
         for line in content.splitlines():
             if line.startswith('#') or not line.strip(): continue
             if re.search(r'(google|microsoft|antivirus|update)\.com', line, re.I):
-                lin_add(results,"CRITICAL","HOSTS_HIJACK",
+                lin_add(results,"HIGH","HOSTS_HIJACK",
                     f"Hosts file hijack: {line.strip()}",{"line":line.strip()},fpath)
 
 def analyze_processes(files, results):
@@ -11125,47 +11209,56 @@ def analyze_processes(files, results):
     for fpath in files:
         content = read_file(fpath)
         for line in content.splitlines():
-            for sp in SUSP_PROCS:
-                if re.search(rf'\b{re.escape(sp)}\b', line, re.I):
-                    lin_add(results,"CRITICAL","PROC_SUSP",
-                        f"Suspicious process: {sp}",
-                        {"process":sp,"line":line.strip()[:200]},fpath)
-                    results["suspicious_processes"].append({"name":sp,"line":line.strip()[:150]})
-                    break
-            if any(sd in line for sd in SUSP_DIRS) and re.search(r'\d+\s+\w+', line):
+            cmd = lin_ps_cmd(line)
+            words = [w.rsplit('/', 1)[-1].lower() for w in cmd.split()[:3]]
+            if words and words[0] not in ('sudo','bash','sh','python','python3','perl','ruby'): words = words[:1]     # program name only, not its arguments
+            sp = next((x for x in SUSP_PROCS if any(w == x or w.startswith(x + '.') for w in words)), None)
+            if sp:
+                sev = "HIGH" if sp in lin_DUAL_PROCS else "CRITICAL"
+                lin_add(results,sev,"PROC_SUSP",
+                    f"Suspicious process: {sp}",
+                    {"process":sp,"line":line.strip()[:200]},fpath)
+                results["suspicious_processes"].append({"name":sp,"line":line.strip()[:150]})
+            if lin_runs_from_temp(cmd):
                 lin_add(results,"HIGH","PROC_TEMP",
-                    f"Process from temp dir: {line.strip()[:150]}",
-                    {"line":line.strip()[:150]},fpath)
+                    f"Process from temp dir: {cmd[:150]}",
+                    {"line":line.strip()[:200]},fpath)
             if '(deleted)' in line.lower():
                 lin_add(results,"HIGH","PROC_DELETED",
                     f"Process running deleted exe: {line.strip()[:150]}",
                     {"line":line.strip()[:150]},fpath)
-            for pat, pname in SUSP_CMDS[:10]:
-                if pat.search(line):
-                    lin_add(results,"CRITICAL","PROC_MALICIOUS_CMD",
-                        f"Malicious process cmdline: {pname}",
-                        {"pattern":pname,"line":line.strip()[:200]},fpath)
-                    break
+            hit = lin_cmd_match(cmd, strong=True)
+            if hit:
+                lin_add(results,hit[1],"PROC_MALICIOUS_CMD",
+                    f"Malicious process cmdline: {hit[0]}",
+                    {"pattern":hit[0],"line":line.strip()[:200]},fpath)
 
 def analyze_filesystem_artifacts(files_by_type, results):
     lin_log("STEP", "Filesystem artifacts...")
 
     for fpath in files_by_type.get("SUID_FILES",[]):
         content = read_file(fpath)
-        standard = {'/usr/bin/sudo','/usr/bin/passwd','/usr/bin/su',
-                    '/usr/bin/newgrp','/usr/bin/gpasswd','/bin/ping',
-                    '/usr/bin/chfn','/usr/bin/chsh','/usr/bin/pkexec'}
+        std = {'sudo','passwd','su','newgrp','gpasswd','ping','ping6','chfn','chsh','pkexec','mount','umount','fusermount','fusermount3','ntfs-3g','at','chage',
+               'expiry','crontab','ssh-agent','ssh-keysign','dbus-daemon-launch-helper','polkit-agent-helper-1','snap-confine','chrome-sandbox','pppd','unix_chkpwd',
+               'pam_extrausers_chkpwd','Xorg.wrap','mount.nfs','mount.cifs','wall','write','write.ul','bsd-write','traceroute6.iputils','utempter','newuidmap','newgidmap','staprun','pam_timestamp_check','userhelper'}
         for line in content.splitlines():
-            line = line.strip()
-            if line and not any(s == line for s in standard):
-                lin_add(results,"HIGH","SUID_UNUSUAL",
-                    f"Unusual SUID binary: {line}",{"path":line},fpath)
+            m = re.search(r'(/\S.*)$', line.strip())
+            if not m: continue
+            path = m.group(1)
+            d, _, name = path.rpartition('/')
+            if path.startswith('/snap/') and re.match(r'/snap/(?:core\d*|snapd|bare)/', path): continue
+            if name in std and re.match(r'/(?:usr/)?(?:s?bin|lib(?:64|exec)?|opt)(?:/|$)|/opt/(?:google|brave|microsoft)', d): continue
+            # package folders hold many SUID helpers; a shell or interpreter with SUID is never normal
+            abuse = re.fullmatch(r'(?:ba|da|z|k|c)?sh|busybox|env|find|vim?|vim\.\w+|nano|less|more|awk|gawk|mawk|perl[\d.]*|python[\d.]*|ruby|php[\d.]*|node|lua\S*|nmap|tar|cp|mv|dd|tee|gdb|strace|docker|systemctl|openssl|curl|wget', name)
+            pkg = re.match(r'/(?:usr/)?(?:s?bin|lib(?:32|64|exec)?)(?:/|$)', d)
+            lin_add(results,"MEDIUM" if pkg and not abuse else "HIGH","SUID_UNUSUAL",
+                f"Unusual SUID binary: {path}",{"path":path},fpath)
 
     for fpath in files_by_type.get("WORLD_WRITABLE",[]):
         content = read_file(fpath)
         for line in content.splitlines():
             line = line.strip()
-            if line and not any(ok in line for ok in ['/tmp','/var/tmp','/dev/shm','/proc']):
+            if line and not any(ok in line for ok in ['/tmp','/var/tmp','/dev/','/proc','/sys/','/run/','/snap/','/var/crash','/var/lib/docker/']):
                 lin_add(results,"HIGH","WORLD_WRITABLE",
                     f"World-writable outside tmp: {line}",{"path":line},fpath)
 
@@ -11174,8 +11267,8 @@ def analyze_filesystem_artifacts(files_by_type, results):
         for line in content.splitlines():
             line = line.strip()
             if not line: continue
-            if any(sd in line for sd in SUSP_DIRS):
-                lin_add(results,"HIGH","RECENT_TEMP",
+            if any(sd in line for sd in SUSP_DIRS) and not re.search(r'systemd-private|snap-private|\.X11-unix|\.ICE-unix|\.font-unix|\.XIM-unix', line):
+                lin_add(results,"HIGH" if re.search(r'\.(?:sh|py|pl|elf|so|ko|php)\s*$', line) and re.search(r'/dev/shm/|/run/shm/|\t[0-7]*[1357][0-7]{0,2}\t/|^-\S*x|/\.[^/]+$', line) else "MEDIUM","RECENT_TEMP",
                     f"Recent file in temp: {line}",{"path":line},fpath)
             if re.search(r'\.(sh|py|pl|rb|php|elf)\s*$', line) and \
                any(sd in line for sd in ['/etc','/bin','/usr/bin']):
@@ -11189,7 +11282,7 @@ def analyze_filesystem_artifacts(files_by_type, results):
                    'proxychains','tcpdump','wireshark','hping','scapy']
         for tool in hacking:
             if re.search(rf'\b{tool}\b', content, re.I):
-                lin_add(results,"HIGH","HACKING_TOOL",
+                lin_add(results,"MEDIUM" if tool in ('nmap','netcat','ncat','socat','tcpdump','wireshark','scapy') else "HIGH","HACKING_TOOL",
                     f"Hacking tool in packages: {tool}",{"tool":tool},fpath)
 
 def analyze_kernel_modules(files_by_type, results):
@@ -11203,15 +11296,15 @@ def analyze_kernel_modules(files_by_type, results):
                     f"Rootkit kernel module: {mod}",{"module":mod},fpath)
                 results["kernel_hits"].append({"module":mod,"type":"ROOTKIT"})
         if re.search(r'kernel panic|BUG:|general protection fault', content, re.I):
-            lin_add(results,"HIGH","KERNEL_CRASH",
-                "Kernel crash/panic — possible exploitation",{"file":str(fpath)},fpath)
+            lin_add(results,"MEDIUM","KERNEL_CRASH",
+                "Kernel crash or bug message (usually a driver fault)",{"file":str(fpath)},fpath)
 
     for fpath in files_by_type.get("SELINUX",[]):
         content = read_file(fpath)
         if re.search(r'SELINUX\s*=\s*(disabled|permissive)', content, re.I):
             m = re.search(r'SELINUX\s*=\s*(\w+)', content, re.I)
             mode = m.group(1) if m else "disabled"
-            lin_add(results,"HIGH","SELINUX_DISABLED",
+            lin_add(results,"MEDIUM","SELINUX_DISABLED",
                 f"SELinux is {mode}",{"mode":mode},fpath)
 
 def analyze_systemd(files, results):
@@ -11222,15 +11315,14 @@ def analyze_systemd(files, results):
         # Unusual ExecStart paths
         exec_m = re.findall(r'ExecStart=(.+)', content)
         for ep in exec_m:
-            if any(sd in ep for sd in SUSP_DIRS):
+            if lin_runs_from_temp(ep):
                 lin_add(results,"CRITICAL","SYSTEMD_TEMP",
                     f"Systemd ExecStart from temp: {ep}",{"exec":ep},fpath)
-            for pat, pname in SUSP_CMDS:
-                if pat.search(ep):
-                    lin_add(results,"CRITICAL","SYSTEMD_MALICIOUS",
-                        f"Malicious systemd service: {pname}",
-                        {"exec":ep,"pattern":pname},fpath)
-                    break
+            hit = lin_cmd_match(ep, persistent=True, strong=True)
+            if hit:
+                lin_add(results,hit[1],"SYSTEMD_MALICIOUS",
+                    f"Malicious systemd service: {hit[0]}",
+                    {"exec":ep,"pattern":hit[0]},fpath)
 
 def analyze_last_log(files, results):
     if not files: return
@@ -11309,15 +11401,13 @@ def analyze_archives(files, results):
             inner_lower = inner_name.lower()
             # Run all pattern checks
             for line in text.splitlines():
-                ts_m = re.match(r'(\w+\s+\d+\s+\d+:\d+:\d+)', line)
-                ts   = ts_m.group(1) if ts_m else ""
-                for pat, pname in SUSP_CMDS:
-                    if pat.search(line):
-                        lin_add(results, "CRITICAL", "ARCHIVE_CONTENT",
-                            f"Malicious pattern in archive {Path(fpath).name}/{inner_name}: {pname}",
-                            {"cmd":line.strip()[:300],"archive":str(fpath),"file":inner_name}, fpath)
-                        add_tl(results, ts, "CRITICAL", "ARCHIVE", pname, line.strip()[:200])
-                        break
+                ts   = lin_log_ts(line)
+                hit = lin_cmd_match(line, strong=True)
+                if hit:
+                    lin_add(results, hit[1], "ARCHIVE_CONTENT",
+                        f"Suspicious pattern in archive {Path(fpath).name}/{inner_name}: {hit[0]}",
+                        {"cmd":line.strip()[:300],"archive":str(fpath),"file":inner_name}, fpath)
+                    add_tl(results, ts, hit[1], "ARCHIVE", hit[0], line.strip()[:200])
             # Extract IPs
             for ip in lin_extract_ips(text):
                 if not lin_is_private(ip) and ip not in WHITELIST_IPS:
@@ -11395,8 +11485,8 @@ def analyze_memory(files, results):
 def lin__vol_pslist(out,results,dump):
     for line in out.splitlines()[2:]:
         for sp in SUSP_PROCS:
-            if sp.lower() in line.lower():
-                lin_add(results,"CRITICAL","MEM_PROC",f"Suspicious process in memory: {sp}",
+            if sp.lower() in line.lower().split():
+                lin_add(results,"HIGH" if sp in lin_DUAL_PROCS else "CRITICAL","MEM_PROC",f"Suspicious process in memory: {sp}",
                     {"line":line.strip()[:200]},dump)
 
 def lin__vol_pstree(out,results,dump):
@@ -11428,18 +11518,17 @@ def lin__vol_malfind(out,results,dump):
 
 def _vol_bash(out,results,dump):
     for line in out.splitlines()[2:]:
-        for pat,pname in SUSP_CMDS[:15]:
-            if pat.search(line):
-                lin_add(results,"CRITICAL","MEM_BASH",
-                    f"Malicious cmd in memory bash history: {pname}",
-                    {"line":line.strip()[:300]},dump)
-                add_tl(results,"","CRITICAL","MEM_BASH",pname,line.strip()[:200])
-                break
+        hit = lin_cmd_match(line.strip())
+        if hit:
+            lin_add(results,hit[1],"MEM_BASH",
+                f"{lin_cmd_word(hit[1])} in memory bash history: {hit[0]}",
+                {"line":line.strip()[:300]},dump)
+            add_tl(results,"",hit[1],"MEM_BASH",hit[0],line.strip()[:200])
 
 def _vol_lsmod(out,results,dump):
     for line in out.splitlines():
         for mod in ROOTKIT_MODS:
-            if mod.lower() in line.lower():
+            if mod.lower() in re.split(r"\W+", line.lower()):
                 lin_add(results,"CRITICAL","MEM_ROOTKIT",
                     f"Rootkit module in memory: {mod}",{"module":mod},dump)
                 results["kernel_hits"].append({"module":mod,"type":"MEMORY_ROOTKIT"})
@@ -12199,7 +12288,7 @@ def mac_analyze_launch_items(files, results):
         results["launch_items"].append(entry)
 
         # Check the program/arguments for malicious patterns
-        for pat, pname in SUSP_CMDS:
+        for pat, pname in SUSP_CMDS_STRONG:
             if pat.search(full_cmd):
                 mac_add(results,"CRITICAL","LAUNCH_ITEM_MALICIOUS",
                     f"Malicious launch item [{label or fname}]: {pname}",
@@ -12252,7 +12341,7 @@ def mac_analyze_unified_log(files, results):
             ll = line.lower()
             ts_m = re.match(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})', line)
             ts = ts_m.group(1) if ts_m else ""
-            for pat, pname in SUSP_CMDS:
+            for pat, pname in SUSP_CMDS_STRONG:
                 if pat.search(line):
                     mac_add(results,"HIGH","UNIFIED_LOG_MALICIOUS",
                         f"Malicious command in log: {pname}",
@@ -12294,7 +12383,7 @@ def mac_analyze_login_items(files, results):
     mac_log("STEP", f"Login items ({len(files)} files)...")
     for fpath in files:
         content = read_file(fpath)
-        for pat, pname in SUSP_CMDS:
+        for pat, pname in SUSP_CMDS_STRONG:
             if pat.search(content):
                 mac_add(results,"HIGH","LOGIN_ITEM_MALICIOUS",
                     f"Malicious login item: {pname}", {"pattern":pname}, fpath)
