@@ -26,7 +26,7 @@ class Web(unittest.TestCase):
         self.assertEqual(self.c.get("/api/jobs", headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
         self.assertEqual(self.c.post("/api/run", json={}, headers={"Origin": "http://localhost"}).status_code, 400)
     def test_one_analysis_page(self):
-        self.assertNotIn(b"/universal", self.c.get("/").data); self.assertEqual(self.c.get("/universal").status_code, 302)
+        self.assertNotIn(b"/universal", self.c.get("/").data); self.assertEqual(self.c.get("/universal").status_code, 404)
     def test_zip_is_recognised_and_both_results_share_one_report(self):
         self.put("files/var/log/auth.log", AUTH); z = os.path.join(self.d, "e.zip"); seen = []
         with zipfile.ZipFile(z, "w") as f: f.write(os.path.join(self.d, "ev/files/var/log/auth.log"), "files/var/log/auth.log")

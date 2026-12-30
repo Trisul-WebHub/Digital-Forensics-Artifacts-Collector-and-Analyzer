@@ -15028,12 +15028,20 @@ function dlReg(fmt){
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
 
-try:                                   # universal engine page (/universal) + local-only request guard
-    import universal_web
-except ImportError:                    # single-file copy inside an offline kit: no GUI is used there
-    universal_web = None
-if universal_web and request is not None:
-    universal_web.register(app)
+GUI_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def local_only():
+    """The GUI can read files and start programs, so refuse requests that another web site made the browser send."""
+    from flask import abort
+    from urllib.parse import urlsplit
+    if urlsplit("//" + request.host).hostname not in GUI_HOSTS: abort(403)
+    o = request.headers.get("Origin")
+    if o and urlsplit(o).netloc != request.host: abort(403)
+    if not o and request.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin") and request.path != "/": abort(403)
+
+
+if request is not None: app.before_request(local_only)          # None: Flask is missing (single-file copy in an offline kit)
 
 
 @app.route('/')
@@ -15386,8 +15394,8 @@ if __name__ == '__main__':
         kit_cli(sys.argv[1:]); sys.exit(0)
     if '--cli' in sys.argv:          # terminal launcher: Forensics + Acquisition menu
         main(); sys.exit(0)
-    if universal_web is None:
-        sys.exit("universal_web.py is missing. Download the whole repository, not only this file.")
+    if not (Path(__file__).resolve().parent / "ufir" / "combine.py").exists():
+        sys.exit("The ufir folder is missing. Download the whole repository, not only this file.")
     port = int(os.environ.get('PORT', 5000))
     print(f"""
 ╔══════════════════════════════════════════════════════════════════╗
