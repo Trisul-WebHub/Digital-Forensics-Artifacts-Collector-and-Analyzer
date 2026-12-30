@@ -56,10 +56,30 @@ def analyze(a, ev=None):
     for m in made: print("Report: " + m)
     print("Data:   " + out); return out
 
+OSES = {"windows": "Windows", "linux": "Linux", "macos": "macOS", "esxi": "VMware ESXi", "bsd": "BSD or other Unix"}
+STEPS = {
+ "windows": "1. Open this folder on the Windows device.\n2. Right-click collect.bat and choose Run as administrator.\n3. Wait for Done and EVIDENCE=...\n\nWith RAM (needs tools\\winpmem.exe), in an administrator Command Prompt:\n   X:\\path\\to\\kit\\collect.bat -Memory",
+ "linux": "1. Open a terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nWith RAM (needs tools/avml):\n   sudo sh collect.sh -M -o ./evidence",
+ "macos": "1. Open Terminal in this folder.\n2. sudo sh collect.sh -o ./evidence\n\nIf files are missing, give Terminal Full Disk Access in System Settings and run it again.",
+ "esxi": "1. Upload collect.sh to a datastore with the vSphere or Host Client.\n2. In the ESXi shell:\n   cd /vmfs/volumes/DATASTORE && sh collect.sh -o ./evidence\n3. Download the .tar.gz from the datastore.",
+ "bsd": "1. Open a terminal in this folder.\n2. As root: sh collect.sh -o ./evidence",
+}
+
 def kit(a):
     if os.path.exists(a.dest) and os.listdir(a.dest): die(f"{a.dest} is not empty")
-    shutil.copytree(COL, a.dest, dirs_exist_ok=True)
-    print(f"USB kit written to {a.dest}\n  Windows: right-click collect.bat, Run as administrator\n  Linux, macOS, BSD, ESXi: sudo sh collect.sh -o /path/on/usb\nBring the .zip or .tar.gz back and run: ufir.py analyze FILE")
+    osn = getattr(a, "os", None); tool = {"windows": "winpmem.exe", "linux": "avml"}
+    os.makedirs(os.path.join(a.dest, "tools"), exist_ok=True)
+    for f in ("collect.bat", "collect.ps1", "collect.sh"):
+        if not osn or (osn == "windows") == (f != "collect.sh"): shutil.copy2(os.path.join(COL, f), a.dest)
+    for o, t in tool.items():
+        src = os.path.join(COL, "tools", t)
+        if osn in (None, o):
+            if os.path.exists(src): shutil.copy2(src, os.path.join(a.dest, "tools"))
+            else: print(f"note: {t} is not in collectors/tools, so this kit cannot capture RAM on {OSES[o]}")
+    text = "\n\n".join(f"{OSES[o]}\n{'-' * len(OSES[o])}\n{STEPS[o]}" for o in ([osn] if osn else OSES))
+    text += "\n\nDo not restart the device before collecting. Copy the .zip or .tar.gz (or the folder, when RAM was captured)\nand its .sha256 file to the analysis computer, then choose Analyse in the menu.\n"
+    with open(os.path.join(a.dest, "START_HERE.txt"), "w", newline="\r\n") as f: f.write(text)
+    print(f"Kit written to {a.dest}\n\n{text}")
 
 def check(a):
     from ufir.analyze import verify
@@ -78,23 +98,72 @@ def doctor(a=None):
     row(os.path.exists(os.path.join(COL, "tools", "winpmem.exe")), "winpmem.exe", "RAM capture on Windows (optional)")
     print("  Missing Python packages: pip install -r requirements.txt")
 
+def this_os():
+    return {"win32": "windows", "linux": "linux", "darwin": "macos"}.get(sys.platform, "bsd")
+
+def usb_drives():
+    import glob
+    if os.name == "nt": return []
+    return [d for p in ("/media/*/*", "/run/media/*/*", "/Volumes/*") for d in sorted(glob.glob(p)) if os.path.ismount(d) and os.access(d, os.W_OK) and os.path.realpath(d) != "/"]
+
 def menu():
     def ask(q, d=""): return input(f"{q}{f' [{d}]' if d else ''}: ").strip().strip("'\"") or d
     yes = lambda q: ask(q + " (y/n)", "n").lower().startswith("y")
-    print("\nUniversal Forensics\n\n  1  This computer: collect, analyse, report\n  2  Remote computer over SSH (Linux, macOS, BSD, ESXi)\n  3  Make a USB kit (Windows or isolated computers)\n  4  Analyse evidence already collected\n  5  Check evidence for changes\n  6  Setup check\n  0  Exit\n")
-    k = ask("Choose")
-    if k in ("1", "2", "4"):
-        name = ask("Case name", "case"); d = os.path.join(HERE, "cases", re.sub(r"[^\w.-]+", "_", name) + datetime.now().strftime("_%Y%m%d_%H%M%S"))
-        tail = ["--case", name, "--analyst", ask("Analyst name (optional)"), "--report-dir", os.path.join(d, "report")]
-    if k == "1": v = ["run", "-o", os.path.join(d, "evidence"), "-d", ask("Days of logs", "30")] + (["--ram"] if yes("Capture RAM too?") else []) + tail
-    elif k == "2":
-        v = ["run", "--ssh", ask("Target (user@host)"), "-o", os.path.join(d, "evidence"), "-d", ask("Days of logs", "30"), "--remote-dir", ask("Working folder on target (ESXi: /vmfs/volumes/DATASTORE)", "/tmp")] + (["--sudo"] if yes("Use sudo on the target?") else []) + tail
-    elif k == "3": v = ["kit", ask("Folder on the USB drive")]
-    elif k == "4": v = ["analyze", ask("Evidence folder, .zip or .tar.gz")] + (["--memory"] if yes("Analyse memory image too? (several minutes)") else []) + tail
-    elif k == "5": v = ["verify", ask("Evidence folder")]
-    elif k == "6": v = ["doctor"]
-    else: return
-    main(v)
+    def pick(title, items):
+        """items: [(value, label)]. Repeats until the answer is valid."""
+        print(f"\n{title}\n"); [print(f"  {i}  {t}") for i, (_, t) in enumerate(items, 1)]; print("  0  Exit\n")
+        while True:
+            k = ask("Choose")
+            if k == "0": sys.exit(0)
+            if k.isdigit() and 1 <= int(k) <= len(items): return items[int(k) - 1][0]
+            print(f"Enter a number from 0 to {len(items)}.")
+    def folder(q, d=""):
+        while True:
+            p = os.path.abspath(os.path.expanduser(ask(q, d) or "."))
+            if os.path.isdir(p) and os.access(p, os.W_OK): return p
+            print(f"{p} does not exist or cannot be written to.")
+    def existing(q):
+        while True:
+            p = os.path.abspath(os.path.expanduser(ask(q) or "?"))
+            if os.path.exists(p): return p
+            print(f"{p} does not exist.")
+    def report_args(base):
+        name = ask("Case name", "case"); d = os.path.join(base, re.sub(r"[^\w.-]+", "_", name) + datetime.now().strftime("_%Y%m%d_%H%M%S"))
+        return d, ["--case=" + name, "--analyst=" + ask("Analyst name (optional)"), "--report-dir", os.path.join(d, "report")]
+    cases = os.path.join(HERE, "cases"); os.makedirs(cases, exist_ok=True)
+
+    print("\nUNIVERSAL FORENSICS")
+    o = pick("Step 1: Which operating system is the evidence from?", [*OSES.items(), ("analyze", "Evidence is already collected: analyse it"), ("verify", "Check evidence for changes"), ("doctor", "Setup check")])
+    if o == "doctor": return main(["doctor"])
+    if o == "verify": return main(["verify", existing("Evidence folder")])
+    if o == "analyze":
+        ev = existing("Path of the evidence folder, .zip or .tar.gz"); mem = yes("Analyse a memory image too? (several minutes)")
+        d, tail = report_args(cases); return main(["analyze", ev] + (["--memory"] if mem else []) + tail)
+
+    here = this_os()
+    while True:
+        where = pick(f"Step 2: Where is the {OSES[o]} system?", [("this", "This system"), ("other", "Another device")])
+        if where == "other" or o == here: break
+        print(f"\nThis computer runs {OSES[here]}, not {OSES[o]}. Choose Another device.")
+    if where == "other" and o != "windows":
+        where = pick("How will you reach the device?", [("usb", "USB kit (isolated device, no network)"), ("ssh", "SSH over the network")])
+
+    if where in ("usb", "other"):
+        print("\nStep 3: Path"); dr = usb_drives()
+        if dr: print("Drives found: " + ", ".join(dr))
+        else: print("No USB drive was found. Connect one, or give any folder and copy it later.")
+        base = folder("USB drive or folder for the kit", dr[0] if dr else "")
+        dest = os.path.join(base, f"forensics_kit_{o}"); n = 2
+        while os.path.exists(dest): dest = os.path.join(base, f"forensics_kit_{o}_{n}"); n += 1
+        return main(["kit", dest, "--os", o])
+    if where == "ssh":
+        t = ask("Device (user@host)"); sudo = o != "esxi" and not t.startswith("root@") and yes("Use sudo on the device?")
+        rd = ask("Working folder on the device" + (" (use a datastore: /vmfs/volumes/NAME)" if o == "esxi" else ""), "/tmp")
+    print("\nStep 3: Path"); base = folder("Where to save the evidence and report", cases)
+    d, tail = report_args(base); v = ["run", "-o", os.path.join(d, "evidence"), "-d", ask("Days of logs", "30")]
+    if where == "ssh": v += ["--ssh", t, "--remote-dir", rd] + (["--sudo"] if sudo else [])
+    elif os.path.exists(os.path.join(COL, "tools", {"windows": "winpmem.exe", "linux": "avml"}.get(o, "-"))) and yes("Capture RAM too?"): v.append("--ram")
+    main(v + tail)
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ufir.py", description=__doc__); s = p.add_subparsers(dest="cmd", required=True)
@@ -110,7 +179,7 @@ def main(argv=None):
     q = s.add_parser("run", help="collect, analyse and report in one step"); co(q); an(q); q.set_defaults(f=lambda a: analyze(a, collect(a)))
     q = s.add_parser("collect", help="collect evidence only"); co(q); q.set_defaults(f=collect)
     q = s.add_parser("analyze", help="analyse a package or any evidence folder"); q.add_argument("evidence"); an(q); q.set_defaults(f=analyze)
-    q = s.add_parser("kit", help="write the collectors to a USB drive"); q.add_argument("dest"); q.set_defaults(f=kit)
+    q = s.add_parser("kit", help="write the collectors to a USB drive"); q.add_argument("dest"); q.add_argument("--os", choices=list(OSES), help="only the files for this system (default: all)"); q.set_defaults(f=kit)
     q = s.add_parser("verify", help="check evidence against its manifest"); q.add_argument("evidence"); q.set_defaults(f=check)
     q = s.add_parser("doctor", help="check what is installed"); q.set_defaults(f=doctor)
     a = p.parse_args(argv)

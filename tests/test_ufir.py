@@ -90,4 +90,14 @@ class T(unittest.TestCase):
             ("defender-disabled", 3, ev("Microsoft-Windows-Windows Defender/Operational", 5001)), ("wmi-sub", 3, ev("Microsoft-Windows-WMI-Activity/Operational", 5861, CONSUMER="evil")),
         ]: self.assertIn((want, sev), got, want)
         for quiet in (ev(S, 4662, Properties=repl, SubjectUserName="DC1$"), ev(S, 4688, CommandLine="C:\\Windows\\System32\\svchost.exe -k netsvcs"), ev(S, 4624, LogonType="3", TargetUserName="PC$", IpAddress="10.0.0.2")): self.assertEqual({r for r, v in quiet if v >= 2}, set())
+    def menu(self, *keys):
+        p = subprocess.run([sys.executable, "-B", ROOT + "/ufir.py"], input="\n".join(keys) + "\n", capture_output=True, text=True, timeout=60); return p.stdout + p.stderr
+    @unittest.skipUnless(sys.platform == "linux", "menu order depends on this system")
+    def test_menu_os_then_place_then_path(self):
+        d = tempfile.mkdtemp()
+        o = self.menu("9x", "1", "1", "2", "/no/such/folder", d)            # Windows: "this system" is refused on Linux
+        self.assertIn("not Windows", o); self.assertIn("does not exist", o)
+        self.assertEqual(sorted(os.listdir(d + "/forensics_kit_windows")), ["START_HERE.txt", "collect.bat", "collect.ps1", "tools"])
+        self.menu("1", "2", d); self.assertTrue(os.path.isdir(d + "/forensics_kit_windows_2"))   # never overwrites
+        self.menu("2", "2", "1", d); self.assertIn("collect.sh", os.listdir(d + "/forensics_kit_linux")); self.assertNotIn("collect.ps1", os.listdir(d + "/forensics_kit_linux"))
 if __name__ == "__main__": unittest.main()

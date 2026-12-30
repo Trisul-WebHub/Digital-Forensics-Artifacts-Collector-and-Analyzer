@@ -27,7 +27,7 @@ The universal engine is tested on Python 3.12.
 ## Universal engine
 
 ```bash
-./start.sh                                          # menu
+./start.sh                                          # menu: operating system, this or another device, path
 python3 ufir.py run                                 # this computer
 python3 ufir.py run --ssh root@HOST                 # remote Linux, macOS, BSD, ESXi
 python3 ufir.py kit /media/usb/kit                  # USB kit, also for Windows
